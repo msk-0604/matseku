@@ -30,7 +30,7 @@ async function resolve(token: string) {
 
   const admin = createAdminClient();
   const [{ data: salon }, { data: customer }] = await Promise.all([
-    admin.from("salons").select("id, name, subscription_status").eq("id", salonId).maybeSingle(),
+    admin.from("salons").select("id, name, subscription_status, booking_lead_minutes").eq("id", salonId).maybeSingle(),
     admin.from("customers").select("id, name, line_user_id").eq("id", customerId).eq("salon_id", salonId).maybeSingle(),
   ]);
   if (!salon || !customer) return { error: "invalid" as const };
@@ -59,18 +59,35 @@ export async function loadBookingPage(token: string): Promise<BookingPageData> {
   if ("error" in r) return { ok: false, reason: r.error! };
 
   const upcoming = await findUpcoming(r.admin, r.salon.id, r.customer.id);
-  const now = new Date();
-  const { data: slots } = await r.admin
-    .from("slots")
-    .select("id, starts_at, ends_at")
-    .eq("salon_id", r.salon.id)
-    .eq("is_booked", false)
-    .gt("starts_at", now.toISOString())
-    .lt("starts_at", new Date(now.getTime() + BOOKING_WINDOW_DAYS * 86_400_000).toISOString())
-    .order("starts_at")
-    .limit(300);
+  // 受付締切を過ぎた枠・臨時休業と重なる枠は出さない（予約時もデータベースが拒否する）
+  const from = new Date(Date.now() + (r.salon.booking_lead_minutes ?? 0) * 60_000).toISOString();
+  const until = new Date(Date.now() + BOOKING_WINDOW_DAYS * 86_400_000).toISOString();
+  const [{ data: slots }, { data: closures }] = await Promise.all([
+    r.admin
+      .from("slots")
+      .select("id, starts_at, ends_at, staff_id")
+      .eq("salon_id", r.salon.id)
+      .eq("is_booked", false)
+      .gt("starts_at", from)
+      .lt("starts_at", until)
+      .order("starts_at")
+      .limit(500),
+    r.admin.from("closures").select("starts_at, ends_at, staff_id").eq("salon_id", r.salon.id).lt("starts_at", until).gt("ends_at", from),
+  ]);
+  const open = ((slots ?? []) as (SlotView & { staff_id: string })[]).filter(
+    (s) => !(closures ?? []).some((c) => (!c.staff_id || c.staff_id === s.staff_id) && c.starts_at < s.ends_at && c.ends_at > s.starts_at),
+  );
+  // スタッフが複数いて同じ時間の枠がある場合は、お客さまには1つだけ見せる
+  const seen = new Set<string>();
+  const unique = open.filter((s) => (seen.has(s.starts_at) ? false : (seen.add(s.starts_at), true)));
 
-  return { ok: true, salonName: r.salon.name, customerName: r.customer.name, upcoming, slots: (slots ?? []) as SlotView[] };
+  return {
+    ok: true,
+    salonName: r.salon.name,
+    customerName: r.customer.name,
+    upcoming,
+    slots: unique.map(({ id, starts_at, ends_at }) => ({ id, starts_at, ends_at })),
+  };
 }
 
 export type BookResult = { ok: true; booking: BookedView } | { ok: false; error: string; taken?: boolean };

@@ -7,7 +7,7 @@
 -- 2. 下の v_email を、そのメールアドレスに書き換える
 -- 3. このファイルの中身をすべて SQL Editor に貼り付けて Run
 --
--- 作るもの：サロン1件・顧客10人・来店記録・空き枠（明日から14日分）
+-- 作るもの：サロン1件・顧客10人・来店記録・空き枠（明日から14日分）・メニュー3つ・営業時間
 -- v_make_admin が true なら、管理画面（/admin）も開けるようにする
 -- ※ そのユーザーのサロンが既にあれば、削除して作り直します（ほかのユーザーには触れません）
 -- =========================================================
@@ -103,6 +103,14 @@ begin
       v_slots := v_slots + 1;
     end loop;
   end loop;
+
+  -- 施術メニューと営業時間（火曜定休、10:00〜19:00、休憩13:00〜14:00）
+  insert into public.menus (salon_id, name, duration_min, price, repair_days, sort_order) values
+    (v_salon, '付け放題', 90, 6600, 21, 0),
+    (v_salon, 'ボリュームラッシュ', 120, 8800, 28, 1),
+    (v_salon, 'ラッシュリフト', 60, 5500, 35, 2);
+  insert into public.business_hours (salon_id, weekday, opens_at, closes_at, break_start, break_end)
+  select v_salon, wd, '10:00', '19:00', '13:00', '14:00' from unnest(array[0, 1, 3, 4, 5, 6]) as wd;
 
   -- 初期設定ウィザード：リペア日数は確定済みにしておく（LINEの接続と応答設定だけが残る）
   insert into public.events (salon_id, type, props) values (v_salon, 'setup_repair_days', '{"days":21}');

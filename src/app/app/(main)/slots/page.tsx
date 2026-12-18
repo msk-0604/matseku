@@ -6,7 +6,8 @@ import { addDays, formatDate, jstDate, jstTime, jstToIso, mondayOf, todayJst } f
 import type { Slot } from "@/lib/types";
 import { ActionForm } from "@/components/action-form";
 import { PageLoading } from "@/components/loading";
-import { addSlots, deleteSlot } from "./actions";
+import { loadStaffAndMenus } from "@/lib/schedule";
+import { addSlots, deleteSlot, generateSlotsFromHours } from "./actions";
 
 export const metadata: Metadata = { title: "空き枠" };
 
@@ -33,9 +34,23 @@ async function Slots({ searchParams }: { searchParams: PageProps<"/app/slots">["
   const week = typeof sp.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? mondayOf(sp.week) : mondayOf(today);
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
 
+  const [{ staff, menus }, { count: hoursCount }] = await Promise.all([
+    loadStaffAndMenus(supabase),
+    supabase.from("business_hours").select("weekday", { count: "exact", head: true }),
+  ]);
+  const staffName = staff.length > 1 ? new Map(staff.map((s) => [s.id, s.name])) : null;
+  const staffSelect = staff.length > 1 && (
+    <div>
+      <label className="label" htmlFor="staff_id">スタッフ</label>
+      <select id="staff_id" name="staff_id" defaultValue={staff[0]?.id} className="input">
+        {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+    </div>
+  );
+
   const { data } = await supabase
     .from("slots")
-    .select("id, starts_at, ends_at, is_booked")
+    .select("id, starts_at, ends_at, is_booked, staff_id")
     .gte("starts_at", jstToIso(week, "00:00"))
     .lt("starts_at", jstToIso(addDays(week, 7), "00:00"))
     .order("starts_at")
@@ -44,8 +59,41 @@ async function Slots({ searchParams }: { searchParams: PageProps<"/app/slots">["
 
   return (
     <div className="space-y-4">
-      <details className="card" open={slots.length === 0}>
-        <summary className="cursor-pointer font-bold">＋ 枠を追加</summary>
+      <details className="card" open={slots.length === 0 && (hoursCount ?? 0) > 0}>
+        <summary className="cursor-pointer font-bold">⚡ 営業時間からまとめて作る</summary>
+        <div className="mt-3">
+          {(hoursCount ?? 0) === 0 ? (
+            <p className="text-sm text-neutral-600">
+              先に <Link href="/app/settings/hours" className="text-brand-600 underline">営業時間</Link> を登録すると、休憩・休業日を避けて空き枠をまとめて作れます。
+            </p>
+          ) : (
+            <ActionForm action={generateSlotsFromHours} submitLabel="空き枠を作る">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="g-weeks" className="label">期間（明日から）</label>
+                  <select id="g-weeks" name="weeks" defaultValue="4" className="input">
+                    <option value="1">1週間</option>
+                    <option value="2">2週間</option>
+                    <option value="4">4週間</option>
+                    <option value="8">8週間</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="g-duration" className="label">1枠の長さ</label>
+                  <select id="g-duration" name="duration" defaultValue={String(menus[0]?.duration_min ?? 90)} className="input">
+                    {[60, 75, 90, 105, 120, 150].map((d) => <option key={d} value={d}>{d}分</option>)}
+                  </select>
+                </div>
+              </div>
+              {staffSelect}
+              <p className="text-xs text-neutral-500">すでにある枠・休憩・臨時休業と重なる時間には作りません。</p>
+            </ActionForm>
+          )}
+        </div>
+      </details>
+
+      <details className="card" open={slots.length === 0 && (hoursCount ?? 0) === 0}>
+        <summary className="cursor-pointer font-bold">＋ 枠を1つずつ追加</summary>
         <div className="mt-3">
           <ActionForm action={addSlots} submitLabel="追加する">
             <div>
@@ -74,6 +122,7 @@ async function Slots({ searchParams }: { searchParams: PageProps<"/app/slots">["
                 <option value="8">毎週同じ曜日・時間（8週間分）</option>
               </select>
             </div>
+            {staffSelect}
           </ActionForm>
         </div>
       </details>
@@ -95,12 +144,12 @@ async function Slots({ searchParams }: { searchParams: PageProps<"/app/slots">["
                 {list.map((s) =>
                   s.is_booked ? (
                     <span key={s.id} className="chip bg-brand-100 px-2.5 py-1 text-sm text-brand-700">
-                      {jstTime(s.starts_at)}〜{jstTime(s.ends_at)} 予約済
+                      {jstTime(s.starts_at)}〜{jstTime(s.ends_at)} 予約済{staffName ? `・${staffName.get(s.staff_id) ?? ""}` : ""}
                     </span>
                   ) : (
                     <form key={s.id} action={deleteSlot.bind(null, s.id)} className="inline-flex">
                       <span className="chip gap-1 border border-neutral-300 py-0.5 pr-0.5 pl-2.5 text-sm">
-                        {jstTime(s.starts_at)}〜{jstTime(s.ends_at)}
+                        {jstTime(s.starts_at)}〜{jstTime(s.ends_at)}{staffName ? `・${staffName.get(s.staff_id) ?? ""}` : ""}
                         <button className="flex size-7 items-center justify-center rounded-full text-neutral-400 active:bg-neutral-100" aria-label="この枠を削除">×</button>
                       </span>
                     </form>

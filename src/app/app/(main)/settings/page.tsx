@@ -53,6 +53,22 @@ async function Settings() {
         </span>
       </Link>
 
+      <nav className="card divide-y divide-neutral-100 p-0">
+        {[
+          ["/app/settings/menus", "施術メニュー", "施術時間・料金・リペア周期"],
+          ["/app/settings/hours", "営業時間・休業日", "営業時間、休憩、臨時休業、受付締切"],
+          ["/app/settings/staff", "スタッフ", "スタッフごとに予約を管理"],
+        ].map(([href, title, sub]) => (
+          <Link key={href} href={href} className="flex items-center justify-between px-4 py-3 active:bg-neutral-50">
+            <span>
+              <span className="block font-semibold">{title}</span>
+              <span className="block text-xs text-neutral-500">{sub}</span>
+            </span>
+            <span className="text-neutral-400">›</span>
+          </Link>
+        ))}
+      </nav>
+
       <section className="card">
         <h2 className="mb-3 font-bold">サロン情報</h2>
         <ActionForm action={saveSalonSettings} submitLabel="保存する">

@@ -76,8 +76,11 @@ App Storeでは配布しない（課金ルールのため）。Webアプリと�
 - customers：id, salon_id, name, name_kana, phone, birthday, memo, allergy_note, patch_test_on, sensitive_consent, line_user_id, line_blocked, repair_days（null ならサロンの初期値）, notify_opt_out, created_at
 - visits：id, salon_id, customer_id, visited_at, menu, price, lash_design（jsonb）, note, booking_id（予約経由なら）
 - visit_photos：id, visit_id, storage_path
-- slots：id, salon_id, starts_at, ends_at, is_booked
-- bookings：id, salon_id, customer_id, slot_id（任意）, starts_at, ends_at, status, source（'reminder' | 'direct'）, channel（'line' | 'phone' | 'hotpepper' | 'other'）, note, reminder_id, created_at
+- staff：id, salon_id, name, sort_order, is_active（全店舗に「オーナー」を自動作成）
+- menus：id, salon_id, name, duration_min, price, repair_days, is_active, sort_order
+- business_hours：salon_id, weekday, opens_at, closes_at, break_start, break_end ／ closures：id, salon_id, staff_id（空なら店舗全体）, starts_at, ends_at, reason
+- slots：id, salon_id, staff_id, starts_at, ends_at, is_booked（予約から自動計算）
+- bookings：id, salon_id, customer_id, staff_id, menu_id, slot_id（任意）, starts_at, ends_at, status, source（'reminder' | 'direct'）, channel（'line' | 'phone' | 'hotpepper' | 'other'）, note, reminder_id, created_at
 - reminders：id, salon_id, customer_id, cycle_visit_id（どの来店に対する案内か）, sent_at, status
 - link_tokens：id, salon_id, customer_id, token, expires_at, used_at
 - line_usage：salon_id, month, push_count
@@ -85,6 +88,10 @@ App Storeでは配布しない（課金ルールのため）。Webアプリと�
 - admins：user_id
 
 Row Level Securityで、サロンは自分の salon_id の行しか読めないこと。
+
+**二重予約の防止**：同じスタッフの有効な予約（confirmed / completed）は、時間が重なると登録できない（DBの排他制約 `bookings_no_overlap`）。アプリ側の確認に頼らない。
+
+**テスト**：`npm test`（単体）、`npm run test:db`（RLS・二重予約・配信対象など。`TEST_DATABASE_URL` が必要）。マイグレーションを変えたら `npm run db:bundle` で `supabase/setup_all.sql` も更新する。
 
 ## 6. リペア案内（毎朝の自動処理）
 

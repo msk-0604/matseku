@@ -104,6 +104,7 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
           <b>次回のご予約：</b>{formatSlot(upcoming.starts_at, upcoming.ends_at, today)}
           <span className="chip ml-2 bg-white text-neutral-600">{channelShort(upcoming.channel)}</span>
           {upcoming.source === "reminder" && <span className="chip ml-2 bg-brand-100 text-brand-700">案内から</span>}
+          <Link href={`/app/bookings/${upcoming.id}/edit`} className="ml-2 text-brand-600 underline">変更</Link>
         </section>
       )}
 

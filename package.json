@@ -10,7 +10,9 @@
     "seed": "tsx scripts/seed.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "stripe:setup": "tsx scripts/stripe-setup.ts",
-    "db:bundle": "node scripts/bundle-sql.mjs"
+    "db:bundle": "node scripts/bundle-sql.mjs",
+    "test": "vitest run",
+    "test:db": "node scripts/test-db.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -34,6 +36,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

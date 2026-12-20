@@ -2,7 +2,7 @@
 
 import { readBookingToken } from "@/lib/booking-link";
 import { sign } from "@/lib/crypto";
-import { isActiveStatus } from "@/lib/stripe";
+import { isActiveStatus } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /*
@@ -30,11 +30,11 @@ async function resolve(token: string) {
 
   const admin = createAdminClient();
   const [{ data: salon }, { data: customer }] = await Promise.all([
-    admin.from("salons").select("id, name, subscription_status, booking_lead_minutes").eq("id", salonId).maybeSingle(),
+    admin.from("salons").select("id, name, subscription_status, beta_ends_at, booking_lead_minutes").eq("id", salonId).maybeSingle(),
     admin.from("customers").select("id, name, line_user_id, notify_opt_out").eq("id", customerId).eq("salon_id", salonId).is("archived_at", null).maybeSingle(),
   ]);
   if (!salon || !customer) return { error: "invalid" as const };
-  if (!isActiveStatus(salon.subscription_status)) return { error: "inactive" as const };
+  if (!isActiveStatus(salon.subscription_status, salon.beta_ends_at)) return { error: "inactive" as const };
   // LINE連携を外されたお客さまの古いURLは使えない
   if (!customer.line_user_id) return { error: "unlinked" as const };
   return { admin, salon, customer, reminderId };

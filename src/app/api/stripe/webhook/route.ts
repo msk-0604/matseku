@@ -70,6 +70,30 @@ async function onCheckoutCompleted(admin: Admin, session: Stripe.Checkout.Sessio
   const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
   if (!email || !stripeCustomerId || !subscriptionId) throw new Error("checkout session に必要な情報がありません");
 
+  // ベータ・体験終了後の既存サロンが有料に申し込んだ場合：アカウントは作らず、そのサロンに紐づける
+  if (session.metadata?.salon_id) {
+    const sub = await stripe().subscriptions.retrieve(subscriptionId);
+    const { data: target } = await admin.from("salons").select("id").eq("id", session.metadata.salon_id).maybeSingle();
+    if (!target) throw new Error("申し込み元のサロンが見つかりません");
+    await admin
+      .from("salons")
+      .update({
+        stripe_customer_id: stripeCustomerId,
+        stripe_subscription_id: subscriptionId,
+        subscription_status: sub.status,
+        trial_ends_at: sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
+        plan: session.metadata.plan === "yearly" ? "yearly" : "monthly",
+        data_retain_until: null,
+      })
+      .eq("id", target.id);
+    await admin.from("events").insert({
+      salon_id: target.id,
+      type: "beta_converted",
+      props: { plan: session.metadata.plan, from: session.metadata.upgrade_from ?? null },
+    });
+    return;
+  }
+
   const salonName =
     session.custom_fields?.find((f) => f.key === "salon_name")?.text?.value?.trim().slice(0, 100) || DEFAULT_SALON_NAME;
   const meta = session.metadata ?? {};

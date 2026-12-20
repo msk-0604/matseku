@@ -9,7 +9,7 @@ import { getBotInfo, setWebhookEndpoint, testWebhook } from "@/lib/line";
 import { randomInt } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl, webhookUrl } from "@/lib/url";
-import { stripe } from "@/lib/stripe";
+import { priceIdFor, stripe } from "@/lib/stripe";
 
 export type SettingsState = { ok?: boolean; error?: string; message?: string };
 
@@ -147,4 +147,36 @@ export async function confirmRepairDays(_prev: SettingsState, fd: FormData): Pro
   await supabase.from("events").insert({ salon_id: salon.id, type: "setup_repair_days", props: { days } });
   revalidatePath("/app", "layout");
   return { ok: true, message: `${days}日で設定しました` };
+}
+
+/**
+ * ベータ版・体験終了後のサロンが、自分の意思で有料プランに申し込む（Stripe Checkout）。
+ * ベータ期間が2日以上残っていれば、その終了日まで無料のまま、終了日から課金を始める。
+ */
+export async function startUpgradeCheckout(plan: "monthly" | "yearly") {
+  const { salon, userId } = await requireSalon();
+  if (salon.stripe_subscription_id && ["active", "trialing", "past_due"].includes(salon.subscription_status)) {
+    redirect("/app/settings#billing");
+  }
+  const admin = createAdminClient();
+  const { data: user } = await admin.auth.admin.getUserById(userId);
+  const base = await getBaseUrl();
+
+  const betaEnd = salon.beta_ends_at ? new Date(salon.beta_ends_at).getTime() : 0;
+  const trialEnd = betaEnd > Date.now() + 2 * 86_400_000 ? Math.floor(betaEnd / 1000) : undefined;
+
+  const session = await stripe().checkout.sessions.create({
+    mode: "subscription",
+    locale: "ja",
+    line_items: [{ price: await priceIdFor(plan), quantity: 1 }],
+    payment_method_collection: "always",
+    customer_email: user.user?.email,
+    client_reference_id: salon.id,
+    subscription_data: { metadata: { plan, salon_id: salon.id }, ...(trialEnd ? { trial_end: trialEnd } : {}) },
+    metadata: { plan, salon_id: salon.id, upgrade_from: salon.subscription_status },
+    success_url: `${base}/app/settings?upgraded=1#billing`,
+    cancel_url: `${base}/app/settings#billing`,
+  });
+  if (!session.url) throw new Error("お申し込みページを開けませんでした");
+  redirect(session.url);
 }

@@ -5,6 +5,7 @@ import { sendEmail, simpleEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { yen } from "@/lib/text";
 import { getBaseUrl } from "@/lib/url";
+import { runBetaLifecycle } from "@/lib/lifecycle";
 
 /*
  * 運営者への日次レポート（Vercel Cron が毎日 9:00 JST に呼ぶ）
@@ -44,6 +45,10 @@ export async function GET(request: NextRequest) {
     loadMetrics(),
   ]);
 
+  // ベータ版の期限の通知・終了処理
+  const lifecycle = await runBetaLifecycle(admin, await getBaseUrl());
+  const { count: newFeedback } = await admin.from("feedback").select("id", { count: "exact", head: true }).gte("created_at", from).lt("created_at", to);
+
   // 写真の掃除
   const { data: orphans } = await admin.rpc("orphan_visit_photos", { p_limit: 500 });
   const orphanPaths = ((orphans ?? []) as { name: string }[]).map((o) => o.name);
@@ -55,6 +60,7 @@ export async function GET(request: NextRequest) {
     `新規申し込み：${signups}店　体験→有料：${converted}店　解約：${canceled}店`,
     `リペア案内：送信 ${remindersSent}通 / 失敗 ${remindersFailed}通`,
     `予約：案内から ${bookingsReminder}件 / その他 ${bookingsDirect}件`,
+    `新しいフィードバック：${newFeedback ?? 0}件　ベータ終了の通知：${lifecycle.notified}店　ベータ終了：${lifecycle.expired}店`,
     "",
     "【現在】",
     `MRR ${yen(metrics.mrr)}　有料 ${metrics.paidCount}店　体験中 ${metrics.trialCount}店`,

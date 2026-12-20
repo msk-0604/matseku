@@ -26,10 +26,12 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
   if (invite) {
     const { data } = await createAdminClient()
       .from("beta_invites")
-      .select("code, trial_days, max_uses, used_count, expires_at")
+      .select("code, mode, trial_days, max_uses, used_count, expires_at, disabled_at")
       .eq("code", invite)
       .maybeSingle();
-    if (!data || data.used_count >= data.max_uses || (data.expires_at && new Date(data.expires_at) < new Date())) {
+    // ベータ（カード不要）の招待は /beta から申し込む
+    if (data?.mode === "beta") return { error: "このコードはベータ版の招待です。招待メールのリンク（/beta）からお申し込みください" };
+    if (!data || data.disabled_at || data.used_count >= data.max_uses || (data.expires_at && new Date(data.expires_at) < new Date())) {
       return { error: "招待コードが無効か、使用回数の上限に達しています" };
     }
     trialDays = data.trial_days;
@@ -41,7 +43,7 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
       .from("salons")
       .select("id")
       .eq("referral_code", ref)
-      .in("subscription_status", ["trialing", "active", "past_due"])
+      .in("subscription_status", ["trialing", "active", "past_due", "beta"])
       .maybeSingle();
     if (!data) return { error: "紹介コードが見つかりません。もう一度ご確認ください（空欄でもお申し込みできます）" };
     referrerSalonId = data.id;

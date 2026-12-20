@@ -7,7 +7,7 @@ import { PageLoading } from "@/components/loading";
 import { CopyField } from "@/components/copy-field";
 import { formatDateLong, jstDate } from "@/lib/date";
 import { getBaseUrl } from "@/lib/url";
-import { openBillingPortal, saveSalonSettings } from "./actions";
+import { openBillingPortal, saveSalonSettings, startUpgradeCheckout } from "./actions";
 import { TemplateForm } from "./template-form";
 
 export const metadata: Metadata = { title: "設定" };
@@ -28,6 +28,8 @@ const STATUS_LABEL: Record<string, string> = {
   active: "ご契約中",
   past_due: "お支払い確認中",
   canceled: "解約済み",
+  beta: "ベータ版（無料）",
+  beta_expired: "ベータ版の無料期間終了（読み取り専用）",
   unpaid: "未払い",
   incomplete: "手続き未完了",
   incomplete_expired: "手続き期限切れ",
@@ -58,6 +60,7 @@ async function Settings() {
           ["/app/settings/menus", "施術メニュー", "施術時間・料金・リペア周期"],
           ["/app/settings/hours", "営業時間・休業日", "営業時間、休憩、臨時休業、受付締切"],
           ["/app/settings/staff", "スタッフ", "スタッフごとに予約を管理"],
+          ["/app/feedback", "ご意見・不具合の報告", "改善のためのご意見をお送りください"],
         ].map(([href, title, sub]) => (
           <Link key={href} href={href} className="flex items-center justify-between px-4 py-3 active:bg-neutral-50">
             <span>
@@ -118,10 +121,32 @@ async function Settings() {
             <span className="block text-neutral-600">無料体験は {formatDateLong(jstDate(salon.trial_ends_at))} まで</span>
           )}
         </p>
-        {salon.stripe_subscription_id ? (
+        {(salon.subscription_status === "beta" || salon.subscription_status === "beta_expired") && (
+          <p className="text-sm text-neutral-700">
+            {salon.subscription_status === "beta" && salon.beta_ends_at
+              ? `無料期間は ${formatDateLong(jstDate(new Date(new Date(salon.beta_ends_at).getTime() - 1).toISOString()))} までです。`
+              : salon.data_retain_until
+                ? `データは ${formatDateLong(jstDate(salon.data_retain_until))} まで保持しています。`
+                : ""}
+            自動で課金されることはありません。続けてお使いいただく場合は、下からお申し込みください。
+          </p>
+        )}
+        {salon.stripe_subscription_id && ["active", "trialing", "past_due"].includes(salon.subscription_status) ? (
           <form action={openBillingPortal}>
             <button className="btn-secondary w-full">カード変更・領収書・解約</button>
           </form>
+        ) : salon.stripe_subscription_id || salon.subscription_status.startsWith("beta") || salon.subscription_status === "canceled" ? (
+          <div className="space-y-2">
+            <form action={startUpgradeCheckout.bind(null, "monthly")}>
+              <button className="btn-primary w-full">月額プランで続ける（7,480円・税込）</button>
+            </form>
+            <form action={startUpgradeCheckout.bind(null, "yearly")}>
+              <button className="btn-secondary w-full">年額プランで続ける（74,800円・税込／2か月分お得）</button>
+            </form>
+            <p className="text-xs text-neutral-500">
+              お支払い画面（Stripe）でカードを登録すると有料プランが始まります。{salon.subscription_status === "beta" ? "無料期間が2日以上残っている場合、課金は無料期間の終了後から始まります。" : ""}
+            </p>
+          </div>
         ) : (
           <p className="text-xs text-neutral-500">お支払い情報が登録されていません（テスト用アカウント）</p>
         )}

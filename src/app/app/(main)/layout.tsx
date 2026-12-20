@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { after } from "next/server";
 import { todayJst } from "@/lib/date";
+import { betaDaysLeft } from "@/lib/billing";
 import { requireSalon } from "@/lib/auth";
 import { BottomNav, NavBar } from "@/components/bottom-nav";
 import { signOut } from "../actions";
@@ -13,6 +14,7 @@ const STATUS_MESSAGE: Record<string, string> = {
   incomplete: "お支払いの手続きが完了していません。",
   incomplete_expired: "お支払いの手続きが完了しなかったため、読み取り専用です。",
   paused: "ご契約が一時停止中のため、読み取り専用です。",
+  beta_expired: "ベータ版の無料期間が終了したため、読み取り専用です。自動案内も停止しています（自動で課金されることはありません）。",
 };
 
 async function BillingBanner() {
@@ -22,6 +24,19 @@ async function BillingBanner() {
   after(async () => {
     await supabase.from("salon_activity").upsert({ salon_id: salon.id, day }, { onConflict: "salon_id,day", ignoreDuplicates: true });
   });
+  if (salon.subscription_status === "beta" && salon.beta_ends_at) {
+    const left = betaDaysLeft(salon.beta_ends_at);
+    const urgent = left <= 7;
+    return (
+      <div className={`flex items-center justify-between gap-2 px-4 py-2 text-sm ${urgent ? "bg-amber-100 text-amber-900" : "bg-brand-50 text-brand-700"}`}>
+        <span>ベータ版：無料期間は{left === 0 ? "本日まで" : `あと${left}日`}</span>
+        <span className="flex shrink-0 gap-3">
+          <Link href="/app/feedback" className="underline">ご意見を送る</Link>
+          {urgent && <Link href="/app/settings#billing" className="font-semibold underline">続けて使う</Link>}
+        </span>
+      </div>
+    );
+  }
   const msg = STATUS_MESSAGE[salon.subscription_status];
   if (!msg) return null;
   return (

@@ -10,7 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const MONTHLY = 7480;
 const YEARLY = 74800;
 const PAID = ["active", "past_due"];
-const LIVE = ["trialing", "active", "past_due"];
+const LIVE = ["trialing", "active", "past_due", "beta"];
 
 export type SalonMetric = {
   id: string;
@@ -35,6 +35,7 @@ export type Metrics = {
   mrr: number;
   paidCount: number;
   trialCount: number;
+  betaCount: number;
   conversion: { converted: number; ended: number };
   churn: { canceled: number; base: number };
   setupRate: { done: number; total: number };
@@ -142,6 +143,7 @@ export async function loadMetrics(): Promise<Metrics> {
     mrr,
     paidCount: paid.length,
     trialCount: salons.filter((s) => s.status === "trialing").length,
+    betaCount: salons.filter((s) => s.status === "beta").length,
     conversion: { converted, ended: ended.length },
     churn: { canceled: canceledThisMonth.size, base: paid.length + canceledThisMonth.size },
     setupRate: { done: live.filter((s) => s.setupDone).length, total: live.length },

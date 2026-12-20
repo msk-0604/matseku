@@ -26,7 +26,4 @@ export async function priceIdFor(plan: Plan): Promise<string> {
   return data[0].id;
 }
 
-/** 書き込みできる（＝自動案内も動く）支払い状態か */
-export function isActiveStatus(status: string): boolean {
-  return status === "trialing" || status === "active" || status === "past_due";
-}
+export { isActiveStatus } from "./billing";

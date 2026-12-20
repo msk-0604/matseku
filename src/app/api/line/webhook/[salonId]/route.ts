@@ -5,7 +5,7 @@ import { decrypt } from "@/lib/crypto";
 import { addFriendUrl, isFriend, replyMessage, verifyLineSignature } from "@/lib/line";
 import { parseLinkCode } from "@/lib/link-token";
 import { detectIntent } from "@/lib/keywords";
-import { isActiveStatus } from "@/lib/stripe";
+import { isActiveStatus } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
 
@@ -33,6 +33,7 @@ type Salon = {
   line_basic_id: string | null;
   line_test_code: string | null;
   subscription_status: string;
+  beta_ends_at: string | null;
 };
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest, { params }: RouteContext<"/api/
   const admin = createAdminClient();
   const { data: salon } = await admin
     .from("salons")
-    .select("id, name, line_channel_secret, line_access_token, line_basic_id, line_test_code, subscription_status")
+    .select("id, name, line_channel_secret, line_access_token, line_basic_id, line_test_code, subscription_status, beta_ends_at")
     .eq("id", salonId)
     .maybeSingle<Salon>();
   if (!salon?.line_channel_secret || !salon.line_access_token) return new NextResponse("not found", { status: 404 });
@@ -129,7 +130,7 @@ async function onText(admin: Admin, salon: Salon, token: string, base: string, u
     return;
   }
 
-  if (!isActiveStatus(salon.subscription_status)) return;
+  if (!isActiveStatus(salon.subscription_status, salon.beta_ends_at)) return;
 
   // 連携コード
   const code = parseLinkCode(msg);

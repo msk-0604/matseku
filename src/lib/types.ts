@@ -17,11 +17,14 @@ export type Salon = {
   booking_lead_minutes: number;
   monthly_push_limit: number;
   lapsed_days: number;
+  beta_started_at: string | null;
+  beta_ends_at: string | null;
+  data_retain_until: string | null;
 };
 
 /** salons テーブルからブラウザ側で読める列（秘密情報の列は権限上読めない） */
 export const SALON_COLUMNS =
-  "id, name, default_repair_days, subscription_status, line_channel_id, line_basic_id, line_bot_name, line_connected_at, trial_ends_at, referral_code, plan, reminder_template, stripe_subscription_id, line_test_code, line_webhook_verified_at, booking_lead_minutes, monthly_push_limit, lapsed_days";
+  "id, name, default_repair_days, subscription_status, line_channel_id, line_basic_id, line_bot_name, line_connected_at, trial_ends_at, referral_code, plan, reminder_template, stripe_subscription_id, line_test_code, line_webhook_verified_at, booking_lead_minutes, monthly_push_limit, lapsed_days, beta_started_at, beta_ends_at, data_retain_until";
 
 export type Customer = {
   id: string;

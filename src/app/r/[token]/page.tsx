@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import { loadBookingPage } from "../actions";
-import { BookedCard, BookView } from "./book-view";
+import { BookView } from "./book-view";
 import { NotifyToggle } from "./notify-toggle";
 
 export const metadata: Metadata = { title: "ご予約", robots: { index: false, follow: false }, referrer: "no-referrer" };
@@ -35,11 +35,14 @@ async function Content({ params }: { params: PageProps<"/r/[token]">["params"] }
     <>
       <header className="border-b border-neutral-200 bg-white px-4 py-3 text-center font-bold">{data.salonName}</header>
       <main className="px-4 py-5">
-        {data.upcoming ? (
-          <BookedCard title="ご予約済みです" booking={data.upcoming} salonName={data.salonName} />
-        ) : (
-          <BookView token={token} salonName={data.salonName} customerName={data.customerName} slots={data.slots} />
-        )}
+        <BookView
+          token={token}
+          salonName={data.salonName}
+          customerName={data.customerName}
+          slots={data.slots}
+          menus={data.menus}
+          upcoming={data.upcoming}
+        />
         <NotifyToggle token={token} initialOptOut={data.notifyOptOut} />
       </main>
     </>

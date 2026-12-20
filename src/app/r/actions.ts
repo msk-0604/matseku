@@ -3,24 +3,51 @@
 import { readBookingToken } from "@/lib/booking-link";
 import { sign } from "@/lib/crypto";
 import { isActiveStatus } from "@/lib/billing";
+import { formatSlot } from "@/lib/date";
+import { sendEmail, simpleEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getBaseUrl } from "@/lib/url";
 
 /*
- * お客さま専用URL（/r/<token>）からの予約。
+ * お客さま専用URL（/r/<token>）からの予約・変更・キャンセル。
  * ログインの代わりに URL の署名で本人を確認する。service role を使うので必ず salon_id / customer_id で絞り込む。
+ * 二重予約・締切・休業の判定はデータベースの関数が行う（ここでの表示用の判定は目安）。
  */
 
 const BOOKING_WINDOW_DAYS = 28;
 const REMINDER_ATTRIBUTION_DAYS = 14;
 
-export type SlotView = { id: string; starts_at: string; ends_at: string };
-export type BookedView = { bookingId: string; starts_at: string; ends_at: string; icsUrl: string };
+export type SlotView = { id: string; staff_id: string; starts_at: string; ends_at: string };
+export type MenuView = { id: string; name: string; duration_min: number; price: number | null };
+export type BookedView = {
+  bookingId: string;
+  starts_at: string;
+  ends_at: string;
+  icsUrl: string;
+  menuName: string | null;
+  changeable: boolean; // 前日20時（日本時間）まで
+};
 
 export type BookingPageData =
   | { ok: false; reason: "invalid" | "expired" | "inactive" | "unlinked" }
-  | { ok: true; salonName: string; customerName: string; upcoming: BookedView | null; slots: SlotView[]; notifyOptOut: boolean };
+  | {
+      ok: true;
+      salonName: string;
+      customerName: string;
+      upcoming: BookedView | null;
+      slots: SlotView[];
+      menus: MenuView[];
+      notifyOptOut: boolean;
+    };
 
 const icsUrl = (bookingId: string) => `/api/ics/${bookingId}?s=${sign(`ics:${bookingId}`)}`;
+
+/** 予約日の前日 20:00（日本時間）。DB の customer_change_deadline と同じ */
+function changeDeadline(startsAt: string): number {
+  const jstDate = new Date(new Date(startsAt).getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+  const prev = new Date(`${jstDate}T00:00:00Z`).getTime() - 86_400_000;
+  return prev + 20 * 3600_000 - 9 * 3600_000;
+}
 
 async function resolve(token: string) {
   const read = readBookingToken(token);
@@ -40,10 +67,12 @@ async function resolve(token: string) {
   return { admin, salon, customer, reminderId };
 }
 
-async function findUpcoming(admin: ReturnType<typeof createAdminClient>, salonId: string, customerId: string): Promise<BookedView | null> {
+type Admin = ReturnType<typeof createAdminClient>;
+
+async function findUpcoming(admin: Admin, salonId: string, customerId: string): Promise<BookedView | null> {
   const { data } = await admin
     .from("bookings")
-    .select("id, starts_at, ends_at")
+    .select("id, starts_at, ends_at, menus(name)")
     .eq("salon_id", salonId)
     .eq("customer_id", customerId)
     .eq("status", "confirmed")
@@ -51,59 +80,68 @@ async function findUpcoming(admin: ReturnType<typeof createAdminClient>, salonId
     .order("starts_at")
     .limit(1)
     .maybeSingle();
-  return data ? { bookingId: data.id, starts_at: data.starts_at, ends_at: data.ends_at, icsUrl: icsUrl(data.id) } : null;
+  if (!data) return null;
+  return {
+    bookingId: data.id,
+    starts_at: data.starts_at,
+    ends_at: data.ends_at,
+    icsUrl: icsUrl(data.id),
+    menuName: (data.menus as unknown as { name: string } | null)?.name ?? null,
+    changeable: Date.now() < changeDeadline(data.starts_at),
+  };
+}
+
+/** 予約できる空き枠（締切後・休業中は除く）。メニューの時間に合わせた絞り込みは画面側で行う */
+async function freeSlots(admin: Admin, salonId: string, leadMinutes: number): Promise<SlotView[]> {
+  const from = new Date(Date.now() + leadMinutes * 60_000).toISOString();
+  const until = new Date(Date.now() + BOOKING_WINDOW_DAYS * 86_400_000).toISOString();
+  const [{ data: slots }, { data: closures }] = await Promise.all([
+    admin.from("slots").select("id, starts_at, ends_at, staff_id").eq("salon_id", salonId).eq("is_booked", false).gt("starts_at", from).lt("starts_at", until).order("starts_at").limit(1000),
+    admin.from("closures").select("starts_at, ends_at, staff_id").eq("salon_id", salonId).lt("starts_at", until).gt("ends_at", from),
+  ]);
+  return ((slots ?? []) as SlotView[]).filter(
+    (s) => !(closures ?? []).some((c) => (!c.staff_id || c.staff_id === s.staff_id) && c.starts_at < s.ends_at && c.ends_at > s.starts_at),
+  );
 }
 
 export async function loadBookingPage(token: string): Promise<BookingPageData> {
   const r = await resolve(token);
   if ("error" in r) return { ok: false, reason: r.error! };
-
-  const upcoming = await findUpcoming(r.admin, r.salon.id, r.customer.id);
-  // 受付締切を過ぎた枠・臨時休業と重なる枠は出さない（予約時もデータベースが拒否する）
-  const from = new Date(Date.now() + (r.salon.booking_lead_minutes ?? 0) * 60_000).toISOString();
-  const until = new Date(Date.now() + BOOKING_WINDOW_DAYS * 86_400_000).toISOString();
-  const [{ data: slots }, { data: closures }] = await Promise.all([
-    r.admin
-      .from("slots")
-      .select("id, starts_at, ends_at, staff_id")
-      .eq("salon_id", r.salon.id)
-      .eq("is_booked", false)
-      .gt("starts_at", from)
-      .lt("starts_at", until)
-      .order("starts_at")
-      .limit(500),
-    r.admin.from("closures").select("starts_at, ends_at, staff_id").eq("salon_id", r.salon.id).lt("starts_at", until).gt("ends_at", from),
+  const [upcoming, slots, { data: menus }] = await Promise.all([
+    findUpcoming(r.admin, r.salon.id, r.customer.id),
+    freeSlots(r.admin, r.salon.id, r.salon.booking_lead_minutes ?? 0),
+    r.admin.from("menus").select("id, name, duration_min, price").eq("salon_id", r.salon.id).eq("is_active", true).order("sort_order").order("created_at"),
   ]);
-  const open = ((slots ?? []) as (SlotView & { staff_id: string })[]).filter(
-    (s) => !(closures ?? []).some((c) => (!c.staff_id || c.staff_id === s.staff_id) && c.starts_at < s.ends_at && c.ends_at > s.starts_at),
-  );
-  // スタッフが複数いて同じ時間の枠がある場合は、お客さまには1つだけ見せる
-  const seen = new Set<string>();
-  const unique = open.filter((s) => (seen.has(s.starts_at) ? false : (seen.add(s.starts_at), true)));
-
   return {
     ok: true,
     salonName: r.salon.name,
     customerName: r.customer.name,
     upcoming,
-    slots: unique.map(({ id, starts_at, ends_at }) => ({ id, starts_at, ends_at })),
+    slots,
+    menus: (menus ?? []) as MenuView[],
     notifyOptOut: Boolean(r.customer.notify_opt_out),
   };
 }
 
 export type BookResult = { ok: true; booking: BookedView } | { ok: false; error: string; taken?: boolean };
 
-export async function bookByToken(token: string, slotId: string): Promise<BookResult> {
+async function validMenu(admin: Admin, salonId: string, menuId: string | null) {
+  if (!menuId) return true;
+  if (!/^[0-9a-f-]{36}$/.test(menuId)) return false;
+  const { data } = await admin.from("menus").select("id").eq("id", menuId).eq("salon_id", salonId).eq("is_active", true).maybeSingle();
+  return Boolean(data);
+}
+
+export async function bookByToken(token: string, slotId: string, menuId: string | null = null): Promise<BookResult> {
   const r = await resolve(token);
   if ("error" in r) return { ok: false, error: "このページは使えなくなりました。トークで「予約」と送ってください" };
-  if (!/^[0-9a-f-]{36}$/.test(slotId)) return { ok: false, error: "枠が見つかりません" };
+  if (!/^[0-9a-f-]{36}$/.test(slotId) || !(await validMenu(r.admin, r.salon.id, menuId))) return { ok: false, error: "枠が見つかりません" };
 
   if (await findUpcoming(r.admin, r.salon.id, r.customer.id)) {
-    return { ok: false, error: "すでにご予約があります。変更はサロンへご連絡ください" };
+    return { ok: false, error: "すでにご予約があります。変更する場合は「日時を変更する」からどうぞ" };
   }
 
-  // 案内のURLから来た場合はその案内、そうでなければ14日以内に送った案内があれば「案内からの予約」
-  let reminderId: string | null = null;
+  // 14日以内に送った案内があれば「案内からの予約」として数える
   const since = new Date(Date.now() - REMINDER_ATTRIBUTION_DAYS * 86_400_000).toISOString();
   const { data: reminder } = await r.admin
     .from("reminders")
@@ -115,7 +153,7 @@ export async function bookByToken(token: string, slotId: string): Promise<BookRe
     .order("sent_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  reminderId = reminder?.id ?? null;
+  const reminderId = reminder?.id ?? null;
 
   const { data: bookingId, error } = await r.admin.rpc("book_slot", {
     p_salon_id: r.salon.id,
@@ -123,9 +161,10 @@ export async function bookByToken(token: string, slotId: string): Promise<BookRe
     p_slot_id: slotId,
     p_source: reminderId ? "reminder" : "direct",
     p_reminder_id: reminderId,
+    p_menu_id: menuId,
   });
   if (error) return { ok: false, error: "予約できませんでした。時間をおいてもう一度お試しください" };
-  if (!bookingId) return { ok: false, error: "申し訳ありません。この枠は先に埋まってしまいました。別の枠をお選びください", taken: true };
+  if (!bookingId) return { ok: false, error: "申し訳ありません。この時間は先に埋まってしまいました。別の時間をお選びください", taken: true };
 
   await r.admin.from("events").insert({
     salon_id: r.salon.id,
@@ -133,7 +172,63 @@ export async function bookByToken(token: string, slotId: string): Promise<BookRe
     props: { source: reminderId ? "reminder" : "direct", channel: "line", from_reminder_link: Boolean(r.reminderId) },
   });
   const booked = await findUpcoming(r.admin, r.salon.id, r.customer.id);
+  if (booked) await notifySalon(r.admin, r.salon.id, `${r.customer.name}さんがLINEから予約しました`, [`日時：${formatSlot(booked.starts_at, booked.ends_at)}`]);
   return booked ? { ok: true, booking: booked } : { ok: false, error: "予約を確認できませんでした" };
+}
+
+export async function rescheduleByToken(token: string, bookingId: string, slotId: string, menuId: string | null): Promise<BookResult> {
+  const r = await resolve(token);
+  if ("error" in r) return { ok: false, error: "このページは使えなくなりました。サロンへ直接ご連絡ください" };
+  if (![bookingId, slotId].every((v) => /^[0-9a-f-]{36}$/.test(v)) || !(await validMenu(r.admin, r.salon.id, menuId))) return { ok: false, error: "予約が見つかりません" };
+  const before = await findUpcoming(r.admin, r.salon.id, r.customer.id);
+  if (!before || before.bookingId !== bookingId) return { ok: false, error: "予約が見つかりません" };
+  if (!before.changeable) return { ok: false, error: "前日20時を過ぎたため、ここでは変更できません。サロンへ直接ご連絡ください" };
+
+  const { data: newId, error } = await r.admin.rpc("customer_reschedule_booking", {
+    p_salon_id: r.salon.id,
+    p_customer_id: r.customer.id,
+    p_booking_id: bookingId,
+    p_slot_id: slotId,
+    p_menu_id: menuId,
+  });
+  if (error) return { ok: false, error: "変更できませんでした。時間をおいてもう一度お試しください" };
+  if (!newId) return { ok: false, error: "申し訳ありません。この時間は先に埋まってしまいました。元のご予約はそのままです", taken: true };
+
+  await r.admin.from("events").insert({ salon_id: r.salon.id, type: "booking_rescheduled", props: { by: "customer" } });
+  const after = await findUpcoming(r.admin, r.salon.id, r.customer.id);
+  if (after) {
+    await notifySalon(r.admin, r.salon.id, `${r.customer.name}さんが予約を変更しました`, [
+      `変更前：${formatSlot(before.starts_at, before.ends_at)}`,
+      `変更後：${formatSlot(after.starts_at, after.ends_at)}`,
+    ]);
+  }
+  return after ? { ok: true, booking: after } : { ok: false, error: "予約を確認できませんでした" };
+}
+
+export async function cancelByToken(token: string, bookingId: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await resolve(token);
+  if ("error" in r) return { ok: false, error: "このページは使えなくなりました。サロンへ直接ご連絡ください" };
+  const before = await findUpcoming(r.admin, r.salon.id, r.customer.id);
+  if (!before || before.bookingId !== bookingId) return { ok: false, error: "予約が見つかりません" };
+  const { data: ok } = await r.admin.rpc("customer_cancel_booking", { p_salon_id: r.salon.id, p_customer_id: r.customer.id, p_booking_id: bookingId });
+  if (!ok) return { ok: false, error: "前日20時を過ぎたため、ここではキャンセルできません。サロンへ直接ご連絡ください" };
+  await r.admin.from("events").insert({ salon_id: r.salon.id, type: "booking_canceled", props: { by: "customer" } });
+  await notifySalon(r.admin, r.salon.id, `${r.customer.name}さんが予約をキャンセルしました`, [`日時：${formatSlot(before.starts_at, before.ends_at)}`]);
+  return { ok: true };
+}
+
+/** お客さまの予約・変更・キャンセルをサロンにメールで知らせる（LINEの送信数は使わない） */
+async function notifySalon(admin: Admin, salonId: string, title: string, lines: string[]) {
+  try {
+    const { data: salon } = await admin.from("salons").select("name, owner_user_id").eq("id", salonId).single();
+    if (!salon) return;
+    const { data } = await admin.auth.admin.getUserById(salon.owner_user_id);
+    if (!data.user?.email) return;
+    const { html, text } = simpleEmail([`${salon.name} さま`, title, ...lines], { label: "予約を確認する", url: `${await getBaseUrl()}/app/bookings` });
+    await sendEmail({ to: data.user.email, subject: `【リペアコール】${title}`, html, text });
+  } catch (e) {
+    console.error("[notifySalon]", e);
+  }
 }
 
 /** リペア時期のお知らせを停止・再開する（お客さま本人の操作） */

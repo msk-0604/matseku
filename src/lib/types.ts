@@ -15,11 +15,13 @@ export type Salon = {
   line_test_code: string | null;
   line_webhook_verified_at: string | null;
   booking_lead_minutes: number;
+  monthly_push_limit: number;
+  lapsed_days: number;
 };
 
 /** salons テーブルからブラウザ側で読める列（秘密情報の列は権限上読めない） */
 export const SALON_COLUMNS =
-  "id, name, default_repair_days, subscription_status, line_channel_id, line_basic_id, line_bot_name, line_connected_at, trial_ends_at, referral_code, plan, reminder_template, stripe_subscription_id, line_test_code, line_webhook_verified_at, booking_lead_minutes";
+  "id, name, default_repair_days, subscription_status, line_channel_id, line_basic_id, line_bot_name, line_connected_at, trial_ends_at, referral_code, plan, reminder_template, stripe_subscription_id, line_test_code, line_webhook_verified_at, booking_lead_minutes, monthly_push_limit, lapsed_days";
 
 export type Customer = {
   id: string;
@@ -36,12 +38,17 @@ export type Customer = {
   line_blocked: boolean;
   repair_days: number | null;
   notify_opt_out: boolean;
+  notify_consent_at: string | null;
+  notify_opt_out_at: string | null;
+  archived_at: string | null;
   created_at: string;
 };
 
 export type CustomerOverview = Customer & {
   last_visited_at: string | null;
   visit_count: number;
+  total_spent: number;
+  next_booking_at: string | null;
 };
 
 export type Visit = {

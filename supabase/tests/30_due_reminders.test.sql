@@ -13,7 +13,12 @@ begin
     ('30000000-0000-0000-0000-000000000005', salon, 'ブロック', 'c', 'U5', true, false, null),
     ('30000000-0000-0000-0000-000000000006', salon, '停止希望', 'c', 'U6', false, true, null),
     ('30000000-0000-0000-0000-000000000007', salon, '周期30日', 'c', 'U7', false, false, 30),
-    ('30000000-0000-0000-0000-000000000008', salon, '未連携', 'c', null, false, false, null);
+    ('30000000-0000-0000-0000-000000000008', salon, '未連携', 'c', null, false, false, null),
+    ('30000000-0000-0000-0000-000000000009', salon, '同意なし', 'c', 'U9', false, false, null),
+    ('30000000-0000-0000-0000-000000000010', salon, '無効化', 'c', 'U10', false, false, null);
+  -- 同意は「同意なし」以外の全員にある。「無効化」は無効にする
+  update public.customers set notify_consent_at = now() where id::text like '30000000%' and name <> '同意なし';
+  update public.customers set archived_at = now() where name = '無効化';
   insert into public.visits (salon_id, customer_id, visited_at)
     select salon, id, today - case name when 'まだ早い' then 10 when '周期30日' then 25 else 22 end
     from public.customers where id::text like '30000000%';

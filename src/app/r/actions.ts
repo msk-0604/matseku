@@ -18,7 +18,7 @@ export type BookedView = { bookingId: string; starts_at: string; ends_at: string
 
 export type BookingPageData =
   | { ok: false; reason: "invalid" | "expired" | "inactive" | "unlinked" }
-  | { ok: true; salonName: string; customerName: string; upcoming: BookedView | null; slots: SlotView[] };
+  | { ok: true; salonName: string; customerName: string; upcoming: BookedView | null; slots: SlotView[]; notifyOptOut: boolean };
 
 const icsUrl = (bookingId: string) => `/api/ics/${bookingId}?s=${sign(`ics:${bookingId}`)}`;
 
@@ -31,7 +31,7 @@ async function resolve(token: string) {
   const admin = createAdminClient();
   const [{ data: salon }, { data: customer }] = await Promise.all([
     admin.from("salons").select("id, name, subscription_status, booking_lead_minutes").eq("id", salonId).maybeSingle(),
-    admin.from("customers").select("id, name, line_user_id").eq("id", customerId).eq("salon_id", salonId).maybeSingle(),
+    admin.from("customers").select("id, name, line_user_id, notify_opt_out").eq("id", customerId).eq("salon_id", salonId).is("archived_at", null).maybeSingle(),
   ]);
   if (!salon || !customer) return { error: "invalid" as const };
   if (!isActiveStatus(salon.subscription_status)) return { error: "inactive" as const };
@@ -87,6 +87,7 @@ export async function loadBookingPage(token: string): Promise<BookingPageData> {
     customerName: r.customer.name,
     upcoming,
     slots: unique.map(({ id, starts_at, ends_at }) => ({ id, starts_at, ends_at })),
+    notifyOptOut: Boolean(r.customer.notify_opt_out),
   };
 }
 
@@ -133,4 +134,19 @@ export async function bookByToken(token: string, slotId: string): Promise<BookRe
   });
   const booked = await findUpcoming(r.admin, r.salon.id, r.customer.id);
   return booked ? { ok: true, booking: booked } : { ok: false, error: "予約を確認できませんでした" };
+}
+
+/** リペア時期のお知らせを停止・再開する（お客さま本人の操作） */
+export async function setNotifyByToken(token: string, optOut: boolean): Promise<{ ok: boolean; error?: string }> {
+  const r = await resolve(token);
+  if ("error" in r) return { ok: false, error: "このページは使えなくなりました。トークで「配信停止」と送ってください" };
+  const now = new Date().toISOString();
+  const { error } = await r.admin
+    .from("customers")
+    .update(optOut ? { notify_opt_out: true, notify_opt_out_at: now } : { notify_opt_out: false, notify_opt_out_at: null, notify_consent_at: now })
+    .eq("id", r.customer.id)
+    .eq("salon_id", r.salon.id);
+  if (error) return { ok: false, error: "変更できませんでした。時間をおいてもう一度お試しください" };
+  await r.admin.from("events").insert({ salon_id: r.salon.id, type: optOut ? "notify_opt_out" : "notify_opt_in", props: { via: "booking_page" } });
+  return { ok: true };
 }

@@ -4,6 +4,7 @@ import { bookingUrl } from "@/lib/booking-link";
 import { decrypt } from "@/lib/crypto";
 import { addFriendUrl, isFriend, replyMessage, verifyLineSignature } from "@/lib/line";
 import { parseLinkCode } from "@/lib/link-token";
+import { detectIntent } from "@/lib/keywords";
 import { isActiveStatus } from "@/lib/stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
@@ -137,24 +138,45 @@ async function onText(admin: Admin, salon: Salon, token: string, base: string, u
     return;
   }
 
-  // 「予約」と送られたら専用URLを返信
-  if (msg.length <= 12 && /予約|よやく|ヨヤク/.test(msg)) {
-    const { data: customer } = await admin
-      .from("customers")
-      .select("id, name")
-      .eq("salon_id", salon.id)
-      .eq("line_user_id", userId)
-      .maybeSingle();
-    if (!customer) {
-      await replyMessage(token, replyToken, [
-        text(`LINEからのご予約には、${salon.name}でのLINE連携が必要です。次回ご来店の際に、サロンで表示されるQRコードを読み取ってください。`),
-      ]);
-      return;
-    }
-    const url = bookingUrl(base, { salonId: salon.id, customerId: customer.id });
-    await replyMessage(token, replyToken, [bookButton(salon.name, url, `${customer.name}さま、ご希望の日時をお選びください。`)]);
+  const intent = detectIntent(msg);
+  if (!intent) return; // それ以外のメッセージには返信しない（サロンがチャットで対応できるように）
+
+  const { data: customer } = await admin
+    .from("customers")
+    .select("id, name, notify_opt_out")
+    .eq("salon_id", salon.id)
+    .eq("line_user_id", userId)
+    .is("archived_at", null)
+    .maybeSingle();
+  if (!customer) {
+    await replyMessage(token, replyToken, [
+      text(`${salon.name}でのLINE連携がまだ完了していません。次回ご来店の際に、サロンで表示されるQRコードを読み取ってください。`),
+    ]);
+    return;
   }
-  // それ以外のメッセージには返信しない（サロンがチャットで対応できるように）
+
+  // 配信停止・再開（お客さま本人の操作）
+  if (intent === "opt_out" || intent === "opt_in") {
+    const optOut = intent === "opt_out";
+    const now = new Date().toISOString();
+    await admin
+      .from("customers")
+      .update(optOut ? { notify_opt_out: true, notify_opt_out_at: now } : { notify_opt_out: false, notify_opt_out_at: null, notify_consent_at: now })
+      .eq("id", customer.id);
+    await admin.from("events").insert({ salon_id: salon.id, type: optOut ? "notify_opt_out" : "notify_opt_in", props: { via: "line" } });
+    await replyMessage(token, replyToken, [
+      text(
+        optOut
+          ? `リペア時期のお知らせを停止しました。\nまた受け取りたいときは「配信再開」と送ってください。\n（ご予約はこれまでどおり「予約」と送るとできます）`
+          : `リペア時期のお知らせを再開しました。\n止めたいときは「配信停止」と送ってください。`,
+      ),
+    ]);
+    return;
+  }
+
+  // 「予約」と送られたら専用URLを返信
+  const url = bookingUrl(base, { salonId: salon.id, customerId: customer.id });
+  await replyMessage(token, replyToken, [bookButton(salon.name, url, `${customer.name}さま、ご希望の日時をお選びください。`)]);
 }
 
 async function linkByCode(admin: Admin, salon: Salon, token: string, base: string, userId: string, replyToken: string, code: string) {
@@ -185,7 +207,7 @@ async function linkByCode(admin: Admin, salon: Salon, token: string, base: strin
   await admin.from("customers").update({ line_user_id: null }).eq("salon_id", salon.id).eq("line_user_id", userId).neq("id", link.customer_id);
   const { data: customer, error } = await admin
     .from("customers")
-    .update({ line_user_id: userId, line_blocked: false })
+    .update({ line_user_id: userId, line_blocked: false, notify_opt_out: false, notify_opt_out_at: null, notify_consent_at: new Date().toISOString(), archived_at: null })
     .eq("salon_id", salon.id)
     .eq("id", link.customer_id)
     .select("id, name")
@@ -197,7 +219,7 @@ async function linkByCode(admin: Admin, salon: Salon, token: string, base: strin
   await admin.from("events").insert({ salon_id: salon.id, type: "line_linked", props: {} });
 
   const messages: unknown[] = [
-    text(`${customer.name}さま、${salon.name}とのLINE連携が完了しました。\nリペアの時期が近づいたら、こちらのLINEでお知らせします。\n\nご予約したいときは「予約」と送ってください。`),
+    text(`${customer.name}さま、${salon.name}とのLINE連携が完了しました。\nリペアの時期が近づいたら、こちらのLINEでお知らせします。\n\n・ご予約したいときは「予約」と送ってください\n・お知らせが不要なときは「配信停止」と送ってください`),
   ];
   if (salon.line_basic_id && !(await isFriend(token, userId))) {
     messages.push(text(`お知らせを受け取るには、友だち追加をお願いします。\n${addFriendUrl(salon.line_basic_id)}`));

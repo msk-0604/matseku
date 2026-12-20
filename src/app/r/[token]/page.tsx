@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import type { Metadata } from "next";
 import { loadBookingPage } from "../actions";
 import { BookedCard, BookView } from "./book-view";
+import { NotifyToggle } from "./notify-toggle";
 
 export const metadata: Metadata = { title: "ご予約", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
@@ -39,6 +40,7 @@ async function Content({ params }: { params: PageProps<"/r/[token]">["params"] }
         ) : (
           <BookView token={token} salonName={data.salonName} customerName={data.customerName} slots={data.slots} />
         )}
+        <NotifyToggle token={token} initialOptOut={data.notifyOptOut} />
       </main>
     </>
   );

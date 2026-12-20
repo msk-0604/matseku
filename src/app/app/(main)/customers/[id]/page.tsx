@@ -36,6 +36,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function LineStatus({ c }: { c: Customer }) {
   if (!c.line_user_id) return <span className="chip bg-neutral-100 text-neutral-600">LINE未連携</span>;
   if (c.line_blocked) return <span className="chip bg-neutral-200 text-neutral-700">LINEブロック中</span>;
+  if (c.notify_opt_out_at) return <span className="chip bg-amber-100 text-amber-800">LINE連携済み・ご本人が配信停止</span>;
   return <span className="chip bg-green-100 text-green-700">LINE連携済み</span>;
 }
 
@@ -72,6 +73,9 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
 
   return (
     <div className="mt-2 space-y-4">
+      {customer.archived_at && (
+        <p className="rounded-lg bg-neutral-200 px-3 py-2 text-sm text-neutral-700">このお客さまは無効になっています（一覧・リペア案内の対象外）。編集画面から有効に戻せます。</p>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold break-words">{customer.name}</h1>

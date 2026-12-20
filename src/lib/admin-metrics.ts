@@ -24,6 +24,7 @@ export type SalonMetric = {
   lastActiveDay: string | null;
   reminderBookingsThisMonth: number;
   pushThisMonth: number;
+  pushLimit: number;
   paymentFailedRecently: boolean;
   source: string;
   risks: string[];
@@ -61,7 +62,7 @@ export async function loadMetrics(): Promise<Metrics> {
   const [salonsRes, slotsRes, activityRes, bookingsRes, usageRes, failedRes, statusRes] = await Promise.all([
     admin
       .from("salons")
-      .select("id, name, subscription_status, plan, created_at, trial_ends_at, line_connected_at, line_webhook_verified_at, acquisition, beta_invite_code")
+      .select("id, name, subscription_status, plan, created_at, trial_ends_at, line_connected_at, line_webhook_verified_at, monthly_push_limit, acquisition, beta_invite_code")
       .order("created_at", { ascending: false })
       .limit(5000),
     admin.from("slots").select("salon_id").limit(100000),
@@ -112,6 +113,7 @@ export async function loadMetrics(): Promise<Metrics> {
       lastActiveDay: last,
       reminderBookingsThisMonth: reminderBookings.get(s.id) ?? 0,
       pushThisMonth: usage.get(s.id) ?? 0,
+      pushLimit: s.monthly_push_limit ?? 190,
       paymentFailedRecently: failed.has(s.id),
       source: sourceOf(s),
       risks,

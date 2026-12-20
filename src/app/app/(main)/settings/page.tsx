@@ -83,6 +83,23 @@ async function Settings() {
               <span className="text-sm text-neutral-600">日（前回の来店からこの日数でリペア案内）</span>
             </div>
           </div>
+          <div>
+            <label htmlFor="monthly_push_limit" className="label">LINEの月間送信上限</label>
+            <div className="flex items-center gap-2">
+              <input id="monthly_push_limit" name="monthly_push_limit" inputMode="numeric" required defaultValue={salon.monthly_push_limit} className="input w-28" />
+              <span className="text-sm text-neutral-600">通（この数に達したら、その月の自動案内を止めます）</span>
+            </div>
+            <p className="mt-1 text-xs text-neutral-500">
+              LINE公式アカウントの無料プランは月200通です（初期値190通）。有料プランにした場合は、その通数より少し少ない数にしてください。手動で送ったメッセージも数に含めて判定します。
+            </p>
+          </div>
+          <div>
+            <label htmlFor="lapsed_days" className="label">「来なくなったお客さま」とみなす日数</label>
+            <div className="flex items-center gap-2">
+              <input id="lapsed_days" name="lapsed_days" inputMode="numeric" required defaultValue={salon.lapsed_days} className="input w-24" />
+              <span className="text-sm text-neutral-600">日以上ご来店がない</span>
+            </div>
+          </div>
         </ActionForm>
       </section>
 

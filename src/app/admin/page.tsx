@@ -142,7 +142,7 @@ function SalonRow({ s, today }: { s: SalonMetric; today: string }) {
         {check(s.setupSteps.slots, "枠")}
       </td>
       <td className="px-3 py-2 text-right tabular-nums">{s.reminderBookingsThisMonth}</td>
-      <td className={`px-3 py-2 text-right tabular-nums ${s.pushThisMonth >= 190 ? "font-bold text-red-600" : ""}`}>{s.pushThisMonth} / 200</td>
+      <td className={`px-3 py-2 text-right tabular-nums ${s.pushThisMonth >= s.pushLimit ? "font-bold text-red-600" : ""}`}>{s.pushThisMonth} / {s.pushLimit}</td>
       <td className="px-3 py-2 text-xs">{s.lastActiveDay ? formatDate(s.lastActiveDay, today) : "—"}</td>
       <td className="px-3 py-2 text-xs">{s.source}</td>
     </tr>

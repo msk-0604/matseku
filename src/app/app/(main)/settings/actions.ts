@@ -16,6 +16,8 @@ export type SettingsState = { ok?: boolean; error?: string; message?: string };
 const salonSchema = z.object({
   name: z.string().trim().min(1, "サロン名を入力してください").max(100),
   default_repair_days: z.coerce.number().int().min(7, "7〜90日で入力してください").max(90, "7〜90日で入力してください"),
+  monthly_push_limit: z.coerce.number().int().min(0, "月間上限は0以上で入力してください").max(1_000_000),
+  lapsed_days: z.coerce.number().int().min(14, "休眠の判定は14〜365日で入力してください").max(365, "休眠の判定は14〜365日で入力してください"),
 });
 
 export async function saveSalonSettings(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
@@ -23,6 +25,8 @@ export async function saveSalonSettings(_prev: SettingsState, fd: FormData): Pro
   const parsed = salonSchema.safeParse({
     name: fd.get("name"),
     default_repair_days: String(fd.get("default_repair_days") ?? "").normalize("NFKC"),
+    monthly_push_limit: String(fd.get("monthly_push_limit") ?? "").normalize("NFKC"),
+    lapsed_days: String(fd.get("lapsed_days") ?? "").normalize("NFKC"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "入力内容を確認してください" };
 

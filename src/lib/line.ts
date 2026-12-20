@@ -112,3 +112,24 @@ export async function pushMessage(
   if (res.ok || res.status === 409) return { ok: true };
   return { ok: false, status: res.status, body: (await res.text()).slice(0, 500) };
 }
+
+/**
+ * 当月のメッセージの上限と利用数（LINE 側の値。リペアコール以外からの配信も含む）。
+ * 取得できなければ null（その場合はリペアコールの送信数だけで判定する）。
+ */
+export async function getMessageQuota(accessToken: string): Promise<{ quota: number | null; used: number | null }> {
+  try {
+    const [q, c] = await Promise.all([
+      lineFetch("/v2/bot/message/quota", accessToken),
+      lineFetch("/v2/bot/message/quota/consumption", accessToken),
+    ]);
+    const qj = q.ok ? ((await q.json()) as { type?: string; value?: number }) : null;
+    const cj = c.ok ? ((await c.json()) as { totalUsage?: number }) : null;
+    return {
+      quota: qj?.type === "limited" && typeof qj.value === "number" ? qj.value : null,
+      used: typeof cj?.totalUsage === "number" ? cj.totalUsage : null,
+    };
+  } catch {
+    return { quota: null, used: null };
+  }
+}

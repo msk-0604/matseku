@@ -9,8 +9,6 @@ import { PageLoading } from "@/components/loading";
 
 export const metadata: Metadata = { title: "月次レポート" };
 
-const LINE_FREE_LIMIT = 200;
-const LAPSED_DAYS = 45;
 
 function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number);
@@ -47,7 +45,8 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
   const next = `${shiftMonth(month, 1)}-01`;
   const fromIso = jstToIso(first, "00:00");
   const toIso = jstToIso(next, "00:00");
-  const { supabase } = await requireSalon();
+  const { supabase, salon } = await requireSalon();
+  const limit = salon.monthly_push_limit;
 
   const [sent, reminderBookings, returned, allVisits, usage, lapsed] = await Promise.all([
     supabase.from("reminders").select("id", { count: "exact", head: true }).eq("status", "sent").gte("sent_at", fromIso).lt("sent_at", toIso),
@@ -60,7 +59,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
       .lt("visited_at", next),
     supabase.from("visits").select("customer_id, price").gte("visited_at", first).lt("visited_at", next),
     supabase.from("line_usage").select("push_count").eq("month", month).maybeSingle(),
-    supabase.from("customer_overview").select("id", { count: "exact", head: true }).lte("last_visited_at", addDays(todayJst(), -LAPSED_DAYS)),
+    supabase.from("customer_overview").select("id", { count: "exact", head: true }).is("archived_at", null).lte("last_visited_at", addDays(todayJst(), -salon.lapsed_days)),
   ]);
 
   const returnedRows = (returned.data ?? []) as { customer_id: string; price: number | null }[];
@@ -99,15 +98,15 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
       <section className="card">
         <div className="flex items-baseline justify-between">
           <h2 className="font-bold">LINE送信数</h2>
-          <span className="text-sm"><b className="text-lg">{pushCount}</b> / {LINE_FREE_LIMIT}通</span>
+          <span className="text-sm"><b className="text-lg">{pushCount}</b> / {limit}通</span>
         </div>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-neutral-100">
           <div
-            className={`h-full ${pushCount >= 190 ? "bg-red-500" : pushCount >= 150 ? "bg-amber-500" : "bg-brand-500"}`}
-            style={{ width: `${Math.min(100, (pushCount / LINE_FREE_LIMIT) * 100)}%` }}
+            className={`h-full ${pushCount >= limit ? "bg-red-500" : pushCount >= limit * 0.8 ? "bg-amber-500" : "bg-brand-500"}`}
+            style={{ width: `${limit > 0 ? Math.min(100, (pushCount / limit) * 100) : 100}%` }}
           />
         </div>
-        <p className="mt-2 text-xs text-neutral-500">LINE公式アカウントの無料プランは月200通です。190通に達すると、その月の自動案内を止めます。</p>
+        <p className="mt-2 text-xs text-neutral-500">リペアコールが送った数です。上限（{limit}通）に達すると、その月の自動案内を止めます。LINEから手動で送った分も含めて判定します。</p>
       </section>
 
       <section className="card">
@@ -120,7 +119,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
       <Link href="/app/customers/lapsed" className="card flex items-center justify-between active:bg-neutral-50">
         <span>
           <span className="font-bold">来なくなったお客さま</span>
-          <span className="block text-xs text-neutral-500">{LAPSED_DAYS}日以上ご来店がない方</span>
+          <span className="block text-xs text-neutral-500">{salon.lapsed_days}日以上ご来店がない方</span>
         </span>
         <span className="text-lg font-bold">{lapsed.count ?? 0}人 →</span>
       </Link>

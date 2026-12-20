@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireSalon } from "@/lib/auth";
-import { daysBetween, formatDate, todayJst } from "@/lib/date";
-import { digitsOnly, kanaRow, toHiragana } from "@/lib/text";
+import { addDays, daysBetween, formatDate, jstDate, todayJst } from "@/lib/date";
+import { digitsOnly, kanaRow, toHiragana, yen } from "@/lib/text";
 import type { CustomerOverview } from "@/lib/types";
 import { PageLoading } from "@/components/loading";
 import { getSetupStatus } from "@/lib/setup";
@@ -17,7 +17,10 @@ export default function CustomersPage({ searchParams }: PageProps<"/app/customer
         <h1 className="text-xl font-bold">顧客一覧</h1>
         <Link href="/app/customers/new" className="btn-primary">＋ 新規</Link>
       </div>
-      <Link href="/app/customers/lapsed" className="mb-3 block text-sm text-brand-600">来なくなったお客さま（45日以上）→</Link>
+      <div className="mb-3 flex justify-between text-sm">
+        <Link href="/app/customers/lapsed" className="text-brand-600">来なくなったお客さま →</Link>
+        <Link href="/app/customers?archived=1" className="text-neutral-500">無効にした人</Link>
+      </div>
       <Suspense>
         <SetupBanner />
       </Suspense>
@@ -56,9 +59,11 @@ async function CustomerList({ searchParams }: { searchParams: PageProps<"/app/cu
 
   let query = supabase
     .from("customer_overview")
-    .select("id, name, name_kana, phone, allergy_note, line_user_id, line_blocked, last_visited_at, visit_count, repair_days")
+    .select("id, name, name_kana, phone, allergy_note, line_user_id, line_blocked, notify_opt_out_at, last_visited_at, visit_count, total_spent, next_booking_at, repair_days, archived_at")
     .order("name_kana")
-    .limit(1000);
+    .limit(2000);
+  const showArchived = sp.archived === "1";
+  query = showArchived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
 
   if (q) {
     const kana = sanitize(toHiragana(q));
@@ -118,9 +123,15 @@ async function CustomerList({ searchParams }: { searchParams: PageProps<"/app/cu
                           <div className="flex items-center gap-1.5">
                             <span className="truncate font-semibold">{c.name}</span>
                             {c.allergy_note && <span className="chip bg-red-100 text-red-700" title="アレルギー・注意事項あり">注意</span>}
-                            {c.line_user_id && !c.line_blocked && <span className="chip bg-green-100 text-green-700">LINE</span>}
+                            {c.line_user_id && !c.line_blocked && !c.notify_opt_out_at && <span className="chip bg-green-100 text-green-700">LINE</span>}
+                            {c.notify_opt_out_at && <span className="chip bg-amber-100 text-amber-800">配信停止</span>}
+                            {c.next_booking_at && <span className="chip bg-brand-100 text-brand-700">予約 {formatDate(jstDate(c.next_booking_at), today)}</span>}
                           </div>
-                          <div className="truncate text-xs text-neutral-500">{c.name_kana}</div>
+                          <div className="truncate text-xs text-neutral-500">
+                            {c.name_kana}
+                            {c.visit_count > 0 && `・${c.visit_count}回・${yen(c.total_spent)}`}
+                            {c.last_visited_at && !c.next_booking_at && `・リペア目安 ${formatDate(addDays(c.last_visited_at, repairDays), today)}`}
+                          </div>
                         </div>
                         <div className="shrink-0 text-right text-xs">
                           {c.last_visited_at ? (

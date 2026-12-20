@@ -134,3 +134,17 @@ export async function createLinkToken(customerId: string) {
   const token = await issueLinkToken(supabase, customerId);
   redirect(`/app/customers/${customerId}/link?t=${token}`);
 }
+
+/** お客さまを無効化／有効に戻す（一覧・リペア案内の対象外にする。データは残す） */
+export async function setCustomerArchived(customerId: string, archived: boolean) {
+  const { supabase, salon } = await requireSalon();
+  const { error } = await supabase
+    .from("customers")
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq("id", customerId);
+  if (error) throw new Error(`変更できませんでした（${error.message}）`);
+  await supabase.from("events").insert({ salon_id: salon.id, type: archived ? "customer_archived" : "customer_unarchived", props: {} });
+  revalidatePath("/app/customers");
+  revalidatePath(`/app/customers/${customerId}`);
+  redirect(`/app/customers/${customerId}`);
+}

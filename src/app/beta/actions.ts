@@ -5,6 +5,8 @@ import { z } from "zod";
 import { sendSetupEmail } from "@/lib/onboarding";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
+import { clientIp } from "@/lib/audit";
+import { TOO_MANY, rateLimit } from "@/lib/rate-limit";
 
 export type BetaState = { ok?: boolean; error?: string; email?: string };
 
@@ -28,6 +30,7 @@ export async function betaSignup(_prev: BetaState, fd: FormData): Promise<BetaSt
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "入力内容を確認してください" };
   const { invite, salon_name, email } = parsed.data;
+  if (!(await rateLimit(`beta:ip:${await clientIp()}`, 5, 3600))) return { error: TOO_MANY };
   const admin = createAdminClient();
 
   const { data: inv } = await admin

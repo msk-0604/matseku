@@ -7,6 +7,7 @@ import { yen } from "@/lib/text";
 import { getBaseUrl } from "@/lib/url";
 import { runBetaLifecycle } from "@/lib/lifecycle";
 import { sendMonthlyReports } from "@/lib/monthly-email";
+import { runRetention } from "@/lib/retention";
 
 /*
  * 運営者への日次レポート（Vercel Cron が毎日 9:00 JST に呼ぶ）
@@ -55,6 +56,9 @@ export async function GET(request: NextRequest) {
   const prevMrr = (prevSnap?.props as { mrr?: number } | null)?.mrr ?? null;
   await admin.from("events").insert({ salon_id: null, type: "mrr_snapshot", props: { mrr: metrics.mrr, date: today } });
 
+  // データの保持・削除（自動削除は DATA_DELETION_ENABLED=true のときだけ）
+  const retention = await runRetention(admin, await getBaseUrl());
+
   // 対応が必要なこと
   const [{ count: openFeedback }, { data: endingBeta }] = await Promise.all([
     admin.from("feedback").select("id", { count: "exact", head: true }).eq("status", "new"),
@@ -66,6 +70,8 @@ export async function GET(request: NextRequest) {
     pastDue.length ? `・支払い遅れ ${pastDue.length}店：${pastDue.map((s) => s.name).join("、")}` : null,
     openFeedback ? `・未確認のフィードバック ${openFeedback}件（/admin/feedback）` : null,
     endingBeta?.length ? `・3日以内にベータ終了 ${endingBeta.length}店：${endingBeta.map((s) => s.name).join("、")}` : null,
+    retention.pending.length ? `・データ削除の期限を過ぎた店舗 ${retention.pending.length}店（自動削除は無効。DATA_DELETION_ENABLED=true で有効化）：${retention.pending.join("、")}` : null,
+    retention.deleted ? `・データを削除した店舗 ${retention.deleted}店` : null,
   ].filter((l): l is string => l !== null);
 
   // ベータ版の期限の通知・終了処理

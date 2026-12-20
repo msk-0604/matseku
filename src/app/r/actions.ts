@@ -7,6 +7,7 @@ import { formatSlot } from "@/lib/date";
 import { sendEmail, simpleEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
+import { hashKey, rateLimit } from "@/lib/rate-limit";
 
 /*
  * お客さま専用URL（/r/<token>）からの予約・変更・キャンセル。
@@ -50,6 +51,8 @@ function changeDeadline(startsAt: string): number {
 }
 
 async function resolve(token: string) {
+  // 同じURLからの連続操作を制限（予約・変更・キャンセル・配信停止）
+  if (!(await rateLimit(`r:${hashKey(token)}`, 60, 600))) return { error: "invalid" as const };
   const read = readBookingToken(token);
   if (!read) return { error: "invalid" as const };
   if (read.expired) return { error: "expired" as const };

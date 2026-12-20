@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -57,5 +58,6 @@ export async function extendBeta(salonId: string, days: number) {
   const endsAt = new Date(base + days * 86_400_000).toISOString();
   await admin.from("salons").update({ subscription_status: "beta", beta_ends_at: endsAt, data_retain_until: null }).eq("id", salonId);
   await admin.from("events").insert({ salon_id: salonId, type: "beta_extended", props: { days, ends_at: endsAt } });
+  await audit({ salonId, actorKind: "admin", action: "beta_extended", detail: { days } });
   revalidatePath("/admin/invites");
 }

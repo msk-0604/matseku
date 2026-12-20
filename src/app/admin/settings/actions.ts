@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -23,6 +24,7 @@ export async function savePlatformSettings(_prev: PlatformState, fd: FormData): 
     })
     .eq("id", 1);
   if (error) return { error: error.message };
+  await audit({ salonId: null, actorKind: "admin", action: "platform_settings_updated" });
   revalidatePath("/admin");
   return { ok: true, message: "保存しました" };
 }

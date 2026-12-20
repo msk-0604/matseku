@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -74,6 +75,7 @@ export async function saveLineSettings(_prev: SettingsState, fd: FormData): Prom
   if (error) return { error: `保存できませんでした（${error.message}）` };
 
   await admin.from("events").insert({ salon_id: salon.id, type: "line_connected", props: {} });
+  await audit({ salonId: salon.id, actorUserId: (await requireSalon()).userId, action: "line_settings_updated" });
   revalidatePath("/app", "layout");
 
   // Webhook の送り先を登録してテストする（署名の検証が通れば、シークレットも正しい）

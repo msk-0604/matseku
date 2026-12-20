@@ -194,7 +194,12 @@ async function syncSubscription(admin: Admin, subscriptionId: string, prev?: Par
   if (!salon) return; // checkout.session.completed がまだなら、そちらで保存する
   // 古いサブスクリプションのイベントで、新しい契約を上書きしない
   if (salon.stripe_subscription_id && salon.stripe_subscription_id !== sub.id) return;
-  await admin.from("salons").update(subscriptionValues(sub)).eq("id", salon.id);
+  // 再開したら保持期限・退会の通知を解除する（終了時の保持期限は日次処理で設定）
+  const active = ["active", "trialing", "past_due"].includes(sub.status);
+  await admin
+    .from("salons")
+    .update({ ...subscriptionValues(sub), ...(active ? { data_retain_until: null, deletion_notice_sent_at: null } : {}) })
+    .eq("id", salon.id);
   if (prev?.status && prev.status !== sub.status) {
     await admin.from("events").insert({ salon_id: salon.id, type: "subscription_status_changed", props: { from: prev.status, to: sub.status } });
   }

@@ -22,11 +22,12 @@ export type Salon = {
   data_retain_until: string | null;
   test_sent_at: string | null;
   current_period_end: string | null;
+  deletion_requested_at: string | null;
 };
 
 /** salons テーブルからブラウザ側で読める列（秘密情報の列は権限上読めない） */
 export const SALON_COLUMNS =
-  "id, name, default_repair_days, subscription_status, line_channel_id, line_basic_id, line_bot_name, line_connected_at, trial_ends_at, referral_code, plan, reminder_template, stripe_subscription_id, line_test_code, line_webhook_verified_at, booking_lead_minutes, monthly_push_limit, lapsed_days, beta_started_at, beta_ends_at, data_retain_until, test_sent_at, current_period_end";
+  "id, name, default_repair_days, subscription_status, line_channel_id, line_basic_id, line_bot_name, line_connected_at, trial_ends_at, referral_code, plan, reminder_template, stripe_subscription_id, line_test_code, line_webhook_verified_at, booking_lead_minutes, monthly_push_limit, lapsed_days, beta_started_at, beta_ends_at, data_retain_until, test_sent_at, current_period_end, deletion_requested_at";
 
 export type Customer = {
   id: string;

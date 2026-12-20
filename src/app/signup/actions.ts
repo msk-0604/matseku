@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { COUPON_REFERRED, TRIAL_DAYS, priceIdFor, stripe, type Plan } from "@/lib/stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
+import { clientIp } from "@/lib/audit";
+import { TOO_MANY, rateLimit } from "@/lib/rate-limit";
 
 export type CheckoutState = { error?: string };
 
@@ -12,6 +14,7 @@ const clean = (v: FormDataEntryValue | null, max = 100) =>
 
 /** 「無料で試す」→ Stripe Checkout へ */
 export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise<CheckoutState> {
+  if (!(await rateLimit(`checkout:ip:${await clientIp()}`, 10, 3600))) return { error: TOO_MANY };
   const plan: Plan = fd.get("plan") === "yearly" ? "yearly" : "monthly";
   const ref = clean(fd.get("ref"), 20).toUpperCase();
   const utm = {

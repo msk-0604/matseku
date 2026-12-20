@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -161,6 +162,7 @@ export async function deleteVisit(visitId: string) {
   }
   const { error } = await supabase.from("visits").delete().eq("id", visitId);
   if (error) throw new Error(`削除できませんでした（${error.message}）`);
+  await audit({ salonId: (await requireSalon()).salon.id, actorUserId: (await requireSalon()).userId, action: "visit_deleted", targetType: "visit", targetId: visitId });
 
   revalidatePath(`/app/customers/${visit.customer_id}`);
   redirect(`/app/customers/${visit.customer_id}`);

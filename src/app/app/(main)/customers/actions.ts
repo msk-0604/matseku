@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -121,6 +122,7 @@ export async function deleteCustomer(customerId: string) {
 
   const { error } = await supabase.from("customers").delete().eq("id", customerId);
   if (error) throw new Error(`削除できませんでした（${error.message}）`);
+  await audit({ salonId: (await requireSalon()).salon.id, actorUserId: (await requireSalon()).userId, action: "customer_deleted", targetType: "customer", targetId: customerId });
 
   revalidatePath("/app/customers");
   redirect("/app/customers");

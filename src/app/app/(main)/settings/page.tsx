@@ -59,6 +59,7 @@ async function Settings() {
           ["/app/settings/staff", "スタッフ", "スタッフごとに予約を管理"],
           ["/app/referral", "お知り合いのサロンを紹介", "1店舗の紹介で1か月無料（12店舗で1年間無料）"],
           ["/app/feedback", "ご意見・不具合の報告", "改善のためのご意見をお送りください"],
+          ["/app/settings/data", "データとアカウント", "CSVの書き出し・データの保持・退会・操作の記録"],
         ].map(([href, title, sub]) => (
           <Link key={href} href={href} className="flex items-center justify-between px-4 py-3 active:bg-neutral-50">
             <span>

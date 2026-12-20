@@ -17,6 +17,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
         <span className="font-bold">リペアコール 運営管理</span>
         <nav className="flex gap-3 text-sm">
           <Link href="/admin" className="text-brand-600">ダッシュボード</Link>
+          <Link href="/admin/revenue" className="text-brand-600">売上・KPI</Link>
           <Link href="/admin/invites" className="text-brand-600">ベータ招待</Link>
           <Link href="/admin/feedback" className="text-brand-600">フィードバック</Link>
           <Link href="/admin/referrals" className="text-brand-600">紹介</Link>

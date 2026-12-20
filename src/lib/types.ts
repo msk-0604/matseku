@@ -64,6 +64,10 @@ export type Visit = {
   lash_design: LashDesign;
   note: string | null;
   booking_id: string | null;
+  staff_id: string | null;
+  menu_id: string | null;
+  products: string | null;
+  next_repair_days: number | null;
   created_at: string;
 };
 

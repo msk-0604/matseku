@@ -16,7 +16,23 @@ export type VisitFormState = {
 
 const uuid = z.uuid();
 
+const optUuid = z
+  .string()
+  .transform((v) => (v === "" ? null : v))
+  .refine((v) => v === null || z.uuid().safeParse(v).success, "不正なリクエストです");
+
 const visitSchema = z.object({
+  menu_id: optUuid,
+  staff_id: optUuid,
+  products: z
+    .string()
+    .trim()
+    .max(500, "使用商材は500文字以内にしてください")
+    .transform((v) => (v === "" ? null : v)),
+  next_repair_days: z
+    .string()
+    .refine((v) => v === "" || (/^\d+$/.test(v) && +v >= 7 && +v <= 90), "次回までの日数は7〜90日です")
+    .transform((v) => (v === "" ? null : Number(v))),
   visited_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "来店日を入力してください"),
   menu: z
     .string()
@@ -52,6 +68,10 @@ export async function saveVisit(
   const parsed = visitSchema.safeParse({
     visited_at: String(fd.get("visited_at") ?? ""),
     menu: String(fd.get("menu") ?? ""),
+    menu_id: String(fd.get("menu_id") ?? ""),
+    staff_id: String(fd.get("staff_id") ?? ""),
+    products: String(fd.get("products") ?? ""),
+    next_repair_days: String(fd.get("next_repair_days") ?? ""),
     price: String(fd.get("price") ?? ""),
     note: String(fd.get("note") ?? ""),
   });

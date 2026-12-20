@@ -49,11 +49,11 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
     supabase.from("customers").select("*").eq("id", id).maybeSingle<Customer>(),
     supabase
       .from("visits")
-      .select("id, visited_at, menu, price, lash_design, note, visit_photos(count)")
+      .select("id, visited_at, menu, price, lash_design, note, next_repair_days, visit_photos(count), staff(name), menus(repair_days)")
       .eq("customer_id", id)
       .order("visited_at", { ascending: false })
       .order("created_at", { ascending: false })
-      .overrideTypes<(Visit & { visit_photos: { count: number }[] })[], { merge: false }>(),
+      .overrideTypes<(Visit & { visit_photos: { count: number }[]; staff: { name: string } | null; menus: { repair_days: number | null } | null })[], { merge: false }>(),
     supabase
       .from("bookings")
       .select("id, source, channel, starts_at, ends_at")
@@ -67,8 +67,9 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
   if (!customer) notFound();
   const visits = visitsData ?? [];
 
-  const repairDays = customer.repair_days ?? salon.default_repair_days;
   const last = visits[0];
+  // 周期：来店記録の次回周期 → 顧客の設定 → メニュー → 店の初期値（毎朝の自動案内と同じ順番）
+  const repairDays = last?.next_repair_days ?? customer.repair_days ?? last?.menus?.repair_days ?? salon.default_repair_days;
   const nextRepair = last ? addDays(last.visited_at, repairDays) : null;
 
   return (
@@ -163,7 +164,7 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
                       <span className="font-semibold">{formatDate(v.visited_at, today)}</span>
                       <span className="text-sm text-neutral-700">{yen(v.price)}</span>
                     </div>
-                    <div className="text-sm text-neutral-700">{v.menu || "（メニュー未入力）"}</div>
+                    <div className="text-sm text-neutral-700">{v.menu || "（メニュー未入力）"}{v.staff?.name ? <span className="text-xs text-neutral-500">・{v.staff.name}</span> : null}</div>
                     {summarizeLash(v.lash_design) && (
                       <div className="mt-0.5 text-xs text-neutral-500">{summarizeLash(v.lash_design)}</div>
                     )}

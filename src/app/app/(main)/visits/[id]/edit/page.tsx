@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSalon } from "@/lib/auth";
 import { signedPhotoUrls } from "@/lib/photos";
+import { loadStaffAndMenus } from "@/lib/schedule";
 import type { Visit } from "@/lib/types";
 import { VisitForm } from "@/components/visit-form";
 import { PageLoading } from "@/components/loading";
@@ -29,6 +30,7 @@ async function EditVisit({ params }: { params: PageProps<"/app/visits/[id]/edit"
     .maybeSingle<Visit & { customers: { name: string }; visit_photos: { id: string; storage_path: string; created_at: string }[] }>();
   if (!visit) notFound();
 
+  const { staff, menus } = await loadStaffAndMenus(supabase);
   const photos = await signedPhotoUrls(
     supabase,
     [...visit.visit_photos].sort((a, b) => a.created_at.localeCompare(b.created_at)),
@@ -43,6 +45,9 @@ async function EditVisit({ params }: { params: PageProps<"/app/visits/[id]/edit"
         salonId={salon.id}
         visitId={id}
         initial={visit}
+        staff={staff}
+        menus={menus}
+        fallbackRepairDays={salon.default_repair_days}
         existingPhotos={photos}
         submitLabel="保存する"
       />

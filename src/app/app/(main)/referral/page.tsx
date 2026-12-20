@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import QRCode from "qrcode";
 import { requireSalon } from "@/lib/auth";
 import { formatDate, formatDateLong, jstDate, todayJst } from "@/lib/date";
@@ -119,6 +120,7 @@ async function Referral() {
       )}
       <p className="text-xs leading-relaxed text-neutral-500">
         特典は紹介したサロンの初回の有料のお支払いが完了したときに付与されます（無料体験だけでは付与されません）。紹介したサロンが返金・チャージバックとなった場合は取り消されます。特典は現金に換えることはできません。紹介したサロンの情報はお知らせしていません。
+        <Link href="/legal/referral" className="ml-1 underline">紹介制度の規約</Link>
       </p>
     </div>
   );

@@ -155,6 +155,7 @@ async function Settings() {
       <nav className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-xs text-neutral-500">
         <Link href="/legal/tokushoho">特定商取引法に基づく表記</Link>
         <Link href="/legal/terms">利用規約</Link>
+        <Link href="/legal/referral">紹介制度の規約</Link>
         <Link href="/legal/privacy">プライバシーポリシー</Link>
       </nav>
     </div>

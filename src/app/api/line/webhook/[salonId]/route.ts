@@ -122,7 +122,7 @@ async function onText(admin: Admin, salon: Salon, token: string, base: string, u
 
   // 初期設定の確認コード（サロンの人が自分のLINEから送る）
   if (salon.line_test_code && msg.toUpperCase().includes(salon.line_test_code)) {
-    await admin.from("salons").update({ line_webhook_verified_at: new Date().toISOString() }).eq("id", salon.id);
+    await admin.from("salons").update({ line_webhook_verified_at: new Date().toISOString(), owner_line_user_id: userId }).eq("id", salon.id);
     await admin.from("events").insert({ salon_id: salon.id, type: "line_webhook_verified", props: {} });
     await replyMessage(token, replyToken, [
       text("✅ リペアコールとの接続を確認できました。\n\nこのメッセージのあとに、別の自動返信が届いた場合は「応答メッセージ」がオンのままです。LINE Official Account Manager の応答設定でオフにしてください。"),

@@ -5,6 +5,7 @@ import { sendEmail, simpleEmail } from "@/lib/email";
 import { bookingUrl } from "@/lib/booking-link";
 import { getMessageQuota, pushMessage } from "@/lib/line";
 import { pushBudget } from "@/lib/push-limit";
+import { alertOperator } from "@/lib/alert";
 import { reminderFlex, renderTemplate } from "@/lib/reminder";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
@@ -183,7 +184,13 @@ export async function GET(request: NextRequest) {
         result.failed++;
         await logEvent(admin, salonId, "reminder_failed", { status: res.status, body: res.body, attempts });
         // トークンが無効・上限超過なら、このサロンへの送信はやめる
-        if (res.status === 401 || res.status === 403) break;
+        if (res.status === 401 || res.status === 403) {
+          await alertOperator(`line_token:${salonId}`, `LINEのトークンが無効（${salon.name}）`, [
+            `店舗：${salon.name}`,
+            "リペア案内を送れませんでした（LINE が 401/403 を返しました）。サロンに LINE 接続のやり直しを依頼してください。",
+          ]);
+          break;
+        }
         if (res.status === 429 && /monthly limit/i.test(res.body)) {
           result.stoppedByLimit = true;
           await notifyQuota(admin, salon, month, budget.used, budget.cap, "reached");
@@ -193,6 +200,11 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // 失敗が多い場合はすぐに知らせる
+  const totals = Object.values(summary).reduce((a, r) => ({ sent: a.sent + r.sent, failed: a.failed + r.failed }), { sent: 0, failed: 0 });
+  if (totals.failed >= 5 && totals.failed / Math.max(1, totals.sent + totals.failed) > 0.2) {
+    await alertOperator("reminders_failure_rate", "リペア案内の送信失敗が多い", [`本日の送信：成功 ${totals.sent}通 / 失敗 ${totals.failed}通`, "events テーブルの reminder_failed で原因を確認してください。"]);
+  }
   return NextResponse.json({ today, total: rows.length, summary });
 }
 

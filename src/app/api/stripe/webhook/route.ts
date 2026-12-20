@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { randomBytes } from "node:crypto";
+import { recordSystemError } from "@/lib/alert";
 import { sendEmail, simpleEmail } from "@/lib/email";
 import { sendSetupEmail } from "@/lib/onboarding";
 import { creditForInvoice } from "@/lib/referral-credit";
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
   } catch (e) {
     await admin.from("stripe_events").delete().eq("id", event.id);
     console.error("[stripe webhook]", event.type, e);
-    await admin.from("events").insert({ salon_id: null, type: "system_error", props: { where: "stripe_webhook", event: event.type, message: String(e).slice(0, 500) } });
+    await recordSystemError(`stripe_webhook:${event.type}`, e);
     return new NextResponse("handler error", { status: 500 });
   }
 

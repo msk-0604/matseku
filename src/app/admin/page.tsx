@@ -59,7 +59,8 @@ async function Dashboard() {
       </section>
 
       <section>
-        <h2 className="mb-2 font-bold">解約リスクの店舗（{risky.length}）</h2>
+        <h2 className="mb-1 font-bold">解約リスクの店舗（{risky.length}）</h2>
+        <p className="mb-2 text-xs text-neutral-500">利用状況からの<b>推定</b>です（実際に解約するとは限りません）。赤いラベルが判定の理由です。</p>
         {risky.length === 0 ? (
           <p className="text-sm text-neutral-500">ありません</p>
         ) : (

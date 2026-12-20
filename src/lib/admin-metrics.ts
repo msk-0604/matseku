@@ -60,7 +60,7 @@ export async function loadMetrics(): Promise<Metrics> {
   const since30 = addDays(today, -30);
   const since7 = addDays(today, -6);
 
-  const [salonsRes, slotsRes, activityRes, bookingsRes, usageRes, failedRes, statusRes] = await Promise.all([
+  const [salonsRes, slotsRes, activityRes, bookingsRes, usageRes, failedRes, statusRes, visitsRes, linkedRes, feedbackRes] = await Promise.all([
     admin
       .from("salons")
       .select("id, name, subscription_status, plan, created_at, trial_ends_at, line_connected_at, line_webhook_verified_at, monthly_push_limit, acquisition, beta_invite_code")
@@ -72,7 +72,20 @@ export async function loadMetrics(): Promise<Metrics> {
     admin.from("line_usage").select("salon_id, push_count").eq("month", month),
     admin.from("events").select("salon_id").eq("type", "payment_failed").gte("created_at", jstToIso(addDays(today, -14), "00:00")),
     admin.from("events").select("salon_id, props, created_at").eq("type", "subscription_status_changed").limit(100000),
+    // 直近14日の来店記録の登録数（店舗ごと）
+    admin.from("visits").select("salon_id").gte("created_at", jstToIso(addDays(today, -14), "00:00")).limit(100000),
+    // LINE連携しているお客さまの数（件数だけ。個人情報は読まない）
+    admin.from("customers").select("salon_id").not("line_user_id", "is", null).is("archived_at", null).limit(100000),
+    // 直近30日のフィードバック（継続意思・満足度だけ）
+    admin.from("feedback").select("salon_id, continue_intent, satisfaction").gte("created_at", jstToIso(since30, "00:00")).limit(10000),
   ]);
+  const visits14 = new Map<string, number>();
+  for (const r of visitsRes.data ?? []) visits14.set(r.salon_id, (visits14.get(r.salon_id) ?? 0) + 1);
+  const linked = new Map<string, number>();
+  for (const r of linkedRes.data ?? []) linked.set(r.salon_id, (linked.get(r.salon_id) ?? 0) + 1);
+  const unhappy = new Set(
+    (feedbackRes.data ?? []).filter((f) => f.continue_intent === "no" || (f.satisfaction != null && f.satisfaction <= 2)).map((f) => f.salon_id as string),
+  );
 
   const salonsRaw = salonsRes.data ?? [];
   const hasSlots = new Set((slotsRes.data ?? []).map((r) => r.salon_id as string));
@@ -98,9 +111,13 @@ export async function loadMetrics(): Promise<Metrics> {
     const last = lastActive.get(s.id) ?? null;
     const risks: string[] = [];
     if (LIVE.includes(s.subscription_status)) {
+      const age = Math.floor((Date.now() - new Date(s.created_at).getTime()) / 86_400_000);
       if (!last || last < addDays(today, -7)) risks.push("7日ログインなし");
       if (!setupDone) risks.push("初期設定が未完了");
       if (s.subscription_status === "past_due" || failed.has(s.id)) risks.push("決済失敗");
+      if (age >= 14 && !(visits14.get(s.id) ?? 0)) risks.push("14日間 来店記録なし");
+      if (age >= 14 && steps.line && (linked.get(s.id) ?? 0) < 3) risks.push("LINE連携のお客さまが少ない");
+      if (unhappy.has(s.id)) risks.push("フィードバックで不満・継続しない意向");
     }
     return {
       id: s.id,

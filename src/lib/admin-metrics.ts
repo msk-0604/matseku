@@ -171,3 +171,63 @@ export async function loadMetrics(): Promise<Metrics> {
 }
 
 export const pct = (n: number, d: number) => (d === 0 ? "—" : `${Math.round((n / d) * 100)}%`);
+
+export type ReferralStats = {
+  signups: number;
+  paid: number;
+  rejected: number;
+  reversed: number;
+  paidShare: { referral: number; total: number };
+  grantedMonths: number;
+  unusedMonths: number;
+  futureDiscountYen: number;
+  topReferrers: { name: string; signups: number; paid: number; balance: number }[];
+  suspicious: { name: string; reason: string }[];
+};
+
+/** 紹介制度の集計（店舗名・件数のみ。お客さまの個人情報は扱わない） */
+export async function loadReferralStats(): Promise<ReferralStats> {
+  const admin = createAdminClient();
+  const [{ data: refs }, { data: credits }, { data: salons }] = await Promise.all([
+    admin.from("referrals").select("referrer_salon_id, referred_salon_id, status, reason").limit(100000),
+    admin.from("referral_credits").select("salon_id, kind, months").limit(100000),
+    admin.from("salons").select("id, name, subscription_status, plan").limit(10000),
+  ]);
+  const name = new Map((salons ?? []).map((s) => [s.id as string, s.name as string]));
+  const planOf = new Map((salons ?? []).map((s) => [s.id as string, (s.plan as string | null) ?? "monthly"]));
+  const r = refs ?? [];
+  const balance = new Map<string, number>();
+  let granted = 0;
+  for (const c of credits ?? []) {
+    balance.set(c.salon_id, (balance.get(c.salon_id) ?? 0) + c.months);
+    if (c.kind === "grant") granted += c.months;
+  }
+  const unused = [...balance.values()].reduce((s, v) => s + Math.max(0, v), 0);
+  const future = [...balance.entries()].reduce((s, [id, v]) => s + Math.max(0, v) * (planOf.get(id) === "yearly" ? 6233 : 7480), 0);
+
+  const per = new Map<string, { signups: number; paid: number }>();
+  for (const x of r) {
+    const p = per.get(x.referrer_salon_id) ?? { signups: 0, paid: 0 };
+    p.signups++;
+    if (x.status === "rewarded") p.paid++;
+    per.set(x.referrer_salon_id, p);
+  }
+  const paidSalons = (salons ?? []).filter((s) => ["active", "past_due"].includes(s.subscription_status as string)).map((s) => s.id as string);
+  const referredIds = new Set(r.filter((x) => x.status !== "rejected").map((x) => x.referred_salon_id));
+
+  return {
+    signups: r.filter((x) => x.status !== "rejected").length,
+    paid: r.filter((x) => x.status === "rewarded").length,
+    rejected: r.filter((x) => x.status === "rejected").length,
+    reversed: r.filter((x) => x.status === "reversed").length,
+    paidShare: { referral: paidSalons.filter((id) => referredIds.has(id)).length, total: paidSalons.length },
+    grantedMonths: granted,
+    unusedMonths: unused,
+    futureDiscountYen: future,
+    topReferrers: [...per.entries()]
+      .map(([id, v]) => ({ name: name.get(id) ?? "（削除済み）", ...v, balance: balance.get(id) ?? 0 }))
+      .sort((a, b) => b.paid - a.paid || b.signups - a.signups)
+      .slice(0, 20),
+    suspicious: r.filter((x) => x.status === "rejected" || x.status === "reversed").map((x) => ({ name: name.get(x.referrer_salon_id) ?? "", reason: x.reason ?? x.status })),
+  };
+}

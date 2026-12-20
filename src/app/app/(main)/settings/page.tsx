@@ -4,9 +4,7 @@ import Link from "next/link";
 import { requireSalon } from "@/lib/auth";
 import { ActionForm } from "@/components/action-form";
 import { PageLoading } from "@/components/loading";
-import { CopyField } from "@/components/copy-field";
 import { formatDateLong, jstDate } from "@/lib/date";
-import { getBaseUrl } from "@/lib/url";
 import { openBillingPortal, saveSalonSettings, startUpgradeCheckout } from "./actions";
 import { TemplateForm } from "./template-form";
 
@@ -38,7 +36,6 @@ const STATUS_LABEL: Record<string, string> = {
 
 async function Settings() {
   const { salon } = await requireSalon();
-  const base = await getBaseUrl();
   const connected = Boolean(salon.line_connected_at);
   return (
     <div className="space-y-4">
@@ -60,6 +57,7 @@ async function Settings() {
           ["/app/settings/menus", "施術メニュー", "施術時間・料金・リペア周期"],
           ["/app/settings/hours", "営業時間・休業日", "営業時間、休憩、臨時休業、受付締切"],
           ["/app/settings/staff", "スタッフ", "スタッフごとに予約を管理"],
+          ["/app/referral", "お知り合いのサロンを紹介", "1店舗の紹介で1か月無料（12店舗で1年間無料）"],
           ["/app/feedback", "ご意見・不具合の報告", "改善のためのご意見をお送りください"],
         ].map(([href, title, sub]) => (
           <Link key={href} href={href} className="flex items-center justify-between px-4 py-3 active:bg-neutral-50">
@@ -152,16 +150,6 @@ async function Settings() {
         )}
       </section>
 
-      {salon.referral_code && (
-        <section className="card space-y-3">
-          <h2 className="font-bold">お知り合いのサロンを紹介する</h2>
-          <p className="text-sm leading-relaxed text-neutral-700">
-            紹介したサロンが有料プランに切り替わると、<b>こちらも相手も1か月分（7,480円）割引</b>になります。
-          </p>
-          <CopyField label="紹介コード" value={salon.referral_code} />
-          <CopyField label="紹介用URL" value={`${base}/?ref=${salon.referral_code}#pricing`} />
-        </section>
-      )}
 
       <nav className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-xs text-neutral-500">
         <Link href="/legal/tokushoho">特定商取引法に基づく表記</Link>

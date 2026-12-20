@@ -20,9 +20,11 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
     utm_campaign: clean(fd.get("utm_campaign")),
   };
 
+  const { data: settings } = await createAdminClient().from("platform_settings").select("referral_enabled, referee_discount_enabled, trial_days").eq("id", 1).maybeSingle();
+
   // ベータ招待：無料期間を延長
   const invite = clean(fd.get("invite"), 20).toUpperCase();
-  let trialDays = TRIAL_DAYS;
+  let trialDays = settings?.trial_days ?? TRIAL_DAYS;
   if (invite) {
     const { data } = await createAdminClient()
       .from("beta_invites")
@@ -38,6 +40,7 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
   }
 
   let referrerSalonId = "";
+  if (ref && settings && !settings.referral_enabled) return { error: "現在、紹介コードの受付を停止しています。紹介コードを空欄にしてお申し込みください" };
   if (ref) {
     const { data } = await createAdminClient()
       .from("salons")
@@ -57,11 +60,12 @@ export async function startCheckout(_prev: CheckoutState, fd: FormData): Promise
       locale: "ja",
       line_items: [{ price: await priceIdFor(plan), quantity: 1 }],
       payment_method_collection: "always",
-      subscription_data: { trial_period_days: trialDays, metadata: { plan } },
+      subscription_data: { ...(trialDays > 0 ? { trial_period_days: trialDays } : {}), metadata: { plan } },
       custom_fields: [
         { key: "salon_name", label: { type: "custom", custom: "サロン名" }, type: "text", text: { maximum_length: 100 } },
       ],
-      discounts: referrerSalonId ? [{ coupon: COUPON_REFERRED }] : undefined,
+      // 紹介先の初月割引（運営設定でオン/オフ）。紹介元の特典は、紹介先の初回の有料決済後に付与する
+      discounts: referrerSalonId && (settings?.referee_discount_enabled ?? true) ? [{ coupon: COUPON_REFERRED }] : undefined,
       metadata: { plan, ref, invite, referrer_salon_id: referrerSalonId, ...utm },
       success_url: `${base}/signup/success`,
       cancel_url: `${base}/#pricing`,

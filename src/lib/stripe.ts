@@ -15,7 +15,6 @@ export function stripe(): Stripe {
 /** scripts/stripe-setup.ts で作る価格・クーポンの識別子 */
 export const PRICE_LOOKUP = { monthly: "repaircall_monthly", yearly: "repaircall_yearly" } as const;
 export const COUPON_REFERRED = "repaircall_referral_new"; // 紹介された店：最初の1か月分
-export const COUPON_REFERRER = "repaircall_referral_reward"; // 紹介した店：次回請求から1か月分
 export const TRIAL_DAYS = 14;
 
 export type Plan = keyof typeof PRICE_LOOKUP;

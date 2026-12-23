@@ -22,14 +22,10 @@ src/components/        フォームなどの部品
 ### 1. Supabase
 
 1. https://supabase.com/dashboard で **New project**。Region は **Northeast Asia (Tokyo)**。
-2. 左メニュー **SQL Editor** → **New query** に `supabase/migrations/` のSQLを**ファイル名の順に1つずつ**貼り付けて **Run**。
-   - `20261110000000_init.sql`（1週目）
-   - `20261117000000_week2_line.sql`（2週目：LINE接続・予約）
-   - `20261124000000_week3_reminders_billing.sql`（3週目：リペア案内・課金・読み取り専用モード）
-   - `20261201000000_week4_admin.sql`（4週目：管理画面・ベータ招待・利用状況）
-   - `20261208000000_line_without_liff_and_salon_bookings.sql`（LIFFなしのLINE連携・サロン側の予約登録）
+2. 左メニュー **SQL Editor** → **New query** に `supabase/setup_all.sql` の中身を**すべて**貼り付けて **Run**（1回だけ）。
    - 「Success. No rows returned」と出ればOK。
    - **Table Editor** に salons、customers、visits などのテーブルができ、**Storage** に `visit-photos` バケットができます。
+   - すでに一部を実行済みのプロジェクトでは、`supabase/migrations/` の**未実行のファイルだけ**をファイル名の順に実行してください。
 3. **Authentication → Sign In / Providers → Email** が有効になっていることを確認。テスト中は **Confirm email** をOFFにしておくと楽です。
 4. **Project Settings → API Keys** で次の値を控えます。
    - Project URL（**Project Settings → Data API** にあります）
@@ -59,7 +55,13 @@ cp .env.example .env.local
 | `ADMIN_REPORT_EMAIL` | 日次レポートの送り先（運営者） | ○ |
 | `SEED_EMAIL` / `SEED_PASSWORD` | テスト用ログイン | 不要 |
 
-### 3. 手元で動かす
+### 3. テスト用データ（パソコンでのコマンド不要）
+
+1. Supabase の **Authentication → Users →「Add user」→「Create new user」** で、自分のメールアドレスとパスワードを入れ、**Auto Confirm User** にチェックして作成
+2. `supabase/seed_demo.sql` の `v_email` をそのメールアドレスに書き換えて、SQL Editor で **Run**
+3. 「サロン1件・顧客10人・来店記録21件・空き枠36枠を作成しました」と出ればOK。アプリの `/app/login` から、そのメールアドレスとパスワードでログインできます（管理画面 `/admin` も開けます）
+
+### 3-2. 手元で動かす（開発する場合）
 
 ```bash
 npm install

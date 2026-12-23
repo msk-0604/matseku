@@ -12,6 +12,42 @@ type Props = {
   submitLabel: string;
 };
 
+const CYCLES = [14, 21, 28, 35] as const;
+
+/** リペア周期：店の初期値／14・21・28・35日／任意の日数 */
+function RepairDaysField({ initial, defaultDays }: { initial: number | null; defaultDays: number }) {
+  const [mode, setMode] = useState<"default" | "preset" | "custom">(
+    initial == null ? "default" : (CYCLES as readonly number[]).includes(initial) ? "preset" : "custom",
+  );
+  const [value, setValue] = useState<string>(initial == null ? "" : String(initial));
+  const chip = (active: boolean) =>
+    `rounded-full border px-3 py-1.5 text-sm ${active ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-300"}`;
+  return (
+    <div className="space-y-2">
+      <input type="hidden" name="repair_days" value={mode === "default" ? "" : value} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={chip(mode === "default")} onClick={() => { setMode("default"); setValue(""); }}>
+          店の初期値（{defaultDays}日）
+        </button>
+        {CYCLES.map((d) => (
+          <button key={d} type="button" className={chip(mode === "preset" && value === String(d))} onClick={() => { setMode("preset"); setValue(String(d)); }}>
+            {d}日
+          </button>
+        ))}
+        <button type="button" className={chip(mode === "custom")} onClick={() => { setMode("custom"); setValue(value || String(defaultDays)); }}>
+          任意
+        </button>
+      </div>
+      {mode === "custom" && (
+        <div className="flex items-center gap-2">
+          <input inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} aria-label="リペア周期（日）" className="input w-24" />
+          <span className="text-sm text-neutral-600">日（7〜90日）</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FieldError({ msg }: { msg?: string }) {
   return msg ? <p className="mt-1 text-sm text-red-600">{msg}</p> : null;
 }
@@ -96,11 +132,8 @@ export function CustomerForm({ action, customer, defaultRepairDays, submitLabel 
       <section className="card space-y-4">
         <h2 className="font-bold">リペア案内</h2>
         <div>
-          <label htmlFor="repair_days" className="label">リペア日数（このお客さまだけ変える場合）</label>
-          <div className="flex items-center gap-2">
-            <input id="repair_days" name="repair_days" inputMode="numeric" defaultValue={customer?.repair_days ?? ""} className="input w-28" placeholder={String(defaultRepairDays)} />
-            <span className="text-sm text-neutral-600">日（空欄ならサロンの初期値 {defaultRepairDays}日）</span>
-          </div>
+          <span className="label">リペア周期（このお客さまの案内の間隔）</span>
+          <RepairDaysField initial={customer?.repair_days ?? null} defaultDays={defaultRepairDays} />
           <FieldError msg={fe.repair_days} />
         </div>
         <label className="flex items-center gap-3">

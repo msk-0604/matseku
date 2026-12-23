@@ -16,7 +16,7 @@ export function ActionForm({
   submitLabel: string;
   pendingLabel?: string;
   className?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (

@@ -24,7 +24,6 @@ const PRICES = [
 ];
 const COUPONS = [
   { id: "repaircall_referral_new", name: "紹介特典（最初の1か月分）", duration: "repeating" as const, duration_in_months: 1 },
-  { id: "repaircall_referral_reward", name: "紹介お礼（1か月分）", duration: "once" as const },
 ];
 const WEBHOOK_EVENTS: Stripe.WebhookEndpointCreateParams.EnabledEvent[] = [
   "checkout.session.completed",
@@ -32,6 +31,10 @@ const WEBHOOK_EVENTS: Stripe.WebhookEndpointCreateParams.EnabledEvent[] = [
   "customer.subscription.updated",
   "customer.subscription.deleted",
   "invoice.payment_failed",
+  "invoice.created",
+  "invoice.paid",
+  "charge.refunded",
+  "charge.dispute.created",
 ];
 
 async function main() {
@@ -96,7 +99,8 @@ async function main() {
     const hooks = await stripe.webhookEndpoints.list({ limit: 100 });
     const found = hooks.data.find((h) => h.url === url);
     if (found) {
-      console.log(`\nWebhook はすでに登録済みです：${url}`);
+      await stripe.webhookEndpoints.update(found.id, { enabled_events: WEBHOOK_EVENTS });
+      console.log(`\nWebhook はすでに登録済みです（受け取るイベントを最新にしました）：${url}`);
       console.log("署名シークレットは Stripe ダッシュボード（開発者 → Webhook）で確認できます");
     } else {
       const hook = await stripe.webhookEndpoints.create({ url, enabled_events: WEBHOOK_EVENTS, description: "リペアコール" });

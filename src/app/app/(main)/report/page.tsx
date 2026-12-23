@@ -2,26 +2,17 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireSalon } from "@/lib/auth";
-import { addDays, jstMonth, jstToIso, todayJst } from "@/lib/date";
+import { addDays, jstMonth, todayJst } from "@/lib/date";
+import { MONTHLY_FEE, changeRate, computeMonthlyReport, shiftMonth, type BookingRow, type ReminderRow, type VisitRow } from "@/lib/salon-report";
 import { yen } from "@/lib/text";
-import { CHANNELS } from "@/lib/booking";
 import { PageLoading } from "@/components/loading";
 
-export const metadata: Metadata = { title: "月次レポート" };
-
-const LINE_FREE_LIMIT = 200;
-const LAPSED_DAYS = 45;
-
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-  return d.toISOString().slice(0, 7);
-}
+export const metadata: Metadata = { title: "成果レポート" };
 
 export default function ReportPage({ searchParams }: PageProps<"/app/report">) {
   return (
     <>
-      <h1 className="mb-3 text-xl font-bold">月次レポート</h1>
+      <h1 className="mb-3 text-xl font-bold">成果レポート</h1>
       <Suspense fallback={<PageLoading />}>
         <Report searchParams={searchParams} />
       </Suspense>
@@ -29,12 +20,15 @@ export default function ReportPage({ searchParams }: PageProps<"/app/report">) {
   );
 }
 
-function Stat({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
+const pct = (n: number, d: number) => `${Math.round((n / d) * 100)}%`;
+
+function Stat({ label, value, sub, accent, delta }: { label: string; value: string; sub?: string; accent?: boolean; delta?: number | null }) {
   return (
-    <div className={`rounded-xl border p-4 ${accent ? "border-brand-200 bg-brand-50" : "border-neutral-200 bg-white"}`}>
+    <div className={`rounded-xl border p-3 ${accent ? "border-brand-200 bg-brand-50" : "border-neutral-200 bg-white"}`}>
       <div className="text-xs text-neutral-600">{label}</div>
-      <div className={`mt-1 text-2xl font-bold ${accent ? "text-brand-700" : ""}`}>{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-neutral-500">{sub}</div>}
+      <div className={`mt-0.5 text-xl font-bold tabular-nums ${accent ? "text-brand-700" : ""}`}>{value}</div>
+      {delta != null && <div className={`text-xs ${delta >= 0 ? "text-green-700" : "text-red-600"}`}>前月比 {delta >= 0 ? "+" : ""}{delta}%</div>}
+      {sub && <div className="text-xs text-neutral-500">{sub}</div>}
     </div>
   );
 }
@@ -43,34 +37,39 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
   const sp = await searchParams;
   const current = jstMonth();
   const month = typeof sp.month === "string" && /^\d{4}-\d{2}$/.test(sp.month) && sp.month <= current ? sp.month : current;
-  const first = `${month}-01`;
-  const next = `${shiftMonth(month, 1)}-01`;
-  const fromIso = jstToIso(first, "00:00");
-  const toIso = jstToIso(next, "00:00");
-  const { supabase } = await requireSalon();
+  const today = todayJst();
+  const { supabase, salon } = await requireSalon();
 
-  const [sent, reminderBookings, returned, allVisits, usage, lapsed] = await Promise.all([
-    supabase.from("reminders").select("id", { count: "exact", head: true }).eq("status", "sent").gte("sent_at", fromIso).lt("sent_at", toIso),
-    supabase.from("bookings").select("channel").eq("source", "reminder").neq("status", "canceled").gte("created_at", fromIso).lt("created_at", toIso),
-    supabase
-      .from("visits")
-      .select("customer_id, price, bookings!inner(source)")
-      .eq("bookings.source", "reminder")
-      .gte("visited_at", first)
-      .lt("visited_at", next),
-    supabase.from("visits").select("customer_id, price").gte("visited_at", first).lt("visited_at", next),
+  const [visitsRes, bookingsRes, remindersRes, usageRes, overviewRes, futureRes] = await Promise.all([
+    supabase.from("visits").select("customer_id, visited_at, price, booking_id, next_repair_days").order("visited_at").limit(50000),
+    supabase.from("bookings").select("id, source, status, created_at").limit(50000),
+    supabase.from("reminders").select("status, sent_at").not("sent_at", "is", null).limit(50000),
     supabase.from("line_usage").select("push_count").eq("month", month).maybeSingle(),
-    supabase.from("customer_overview").select("id", { count: "exact", head: true }).lte("last_visited_at", addDays(todayJst(), -LAPSED_DAYS)),
+    supabase.from("customer_overview").select("id, line_user_id, line_blocked, last_visited_at, repair_days, archived_at").is("archived_at", null).limit(10000),
+    supabase.from("bookings").select("customer_id").eq("status", "confirmed").gte("starts_at", new Date().toISOString()).limit(10000),
   ]);
+  const allVisits = (visitsRes.data ?? []) as (VisitRow & { next_repair_days: number | null })[];
+  const bookings = (bookingsRes.data ?? []) as BookingRow[];
+  const reminders = (remindersRes.data ?? []) as ReminderRow[];
+  const r = computeMonthlyReport({ month, today, allVisits, bookings, reminders });
+  const p = computeMonthlyReport({ month: shiftMonth(month, -1), today, allVisits, bookings, reminders });
+  const history = Array.from({ length: 12 }, (_, i) => computeMonthlyReport({ month: shiftMonth(month, -i), today, allVisits, bookings, reminders }));
 
-  const returnedRows = (returned.data ?? []) as { customer_id: string; price: number | null }[];
-  const returnedPeople = new Set(returnedRows.map((r) => r.customer_id)).size;
-  const returnedSales = returnedRows.reduce((s, r) => s + (r.price ?? 0), 0);
-  const visitRows = (allVisits.data ?? []) as { customer_id: string; price: number | null }[];
-  const sales = visitRows.reduce((s, r) => s + (r.price ?? 0), 0);
-  const pushCount = usage.data?.push_count ?? 0;
-  const reminderRows = (reminderBookings.data ?? []) as { channel: string }[];
-  const byChannel = CHANNELS.map((c) => ({ label: c.short, n: reminderRows.filter((r) => r.channel === c.value).length })).filter((c) => c.n > 0);
+  // 現在の状況（月に関係なく、今日時点）
+  const customers = overviewRes.data ?? [];
+  const visited = customers.filter((c) => c.last_visited_at);
+  const linked = visited.filter((c) => c.line_user_id && !c.line_blocked).length;
+  const lapsed = visited.filter((c) => c.last_visited_at! <= addDays(today, -salon.lapsed_days)).length;
+  const booked = new Set((futureRes.data ?? []).map((b) => b.customer_id));
+  const lastCycle = new Map<string, number | null>();
+  for (const v of allVisits) lastCycle.set(v.customer_id, v.next_repair_days); // 古い順なので最後が最新
+  const dueSoon = visited.filter((c) => {
+    if (booked.has(c.id)) return false;
+    const due = addDays(c.last_visited_at!, lastCycle.get(c.id) ?? c.repair_days ?? salon.default_repair_days);
+    return due >= today && due <= addDays(today, 7);
+  }).length;
+  const pushCount = usageRes.data?.push_count ?? 0;
+  const limit = salon.monthly_push_limit;
   const [y, m] = month.split("-");
 
   return (
@@ -78,52 +77,63 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
       <div className="flex items-center justify-between">
         <Link href={`/app/report?month=${shiftMonth(month, -1)}`} className="btn-secondary px-3 text-sm">← 前月</Link>
         <span className="font-bold">{y}年{Number(m)}月</span>
-        {month < current ? (
-          <Link href={`/app/report?month=${shiftMonth(month, 1)}`} className="btn-secondary px-3 text-sm">翌月 →</Link>
-        ) : (
-          <span className="w-[72px]" />
-        )}
+        {month < current ? <Link href={`/app/report?month=${shiftMonth(month, 1)}`} className="btn-secondary px-3 text-sm">翌月 →</Link> : <span className="w-[72px]" />}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Stat accent label="案内から戻った人数" value={`${returnedPeople}人`} sub="案内後14日以内の予約（電話等も含む）で来店" />
-        <Stat accent label="案内から戻った売上" value={yen(returnedSales)} />
-        <Stat label="案内の送信数" value={`${sent.count ?? 0}通`} />
-        <Stat
-          label="案内からの予約"
-          value={`${reminderRows.length}件`}
-          sub={byChannel.length ? byChannel.map((c) => `${c.label} ${c.n}`).join("・") : "この月に入った予約"}
-        />
-      </div>
-
-      <section className="card">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-bold">LINE送信数</h2>
-          <span className="text-sm"><b className="text-lg">{pushCount}</b> / {LINE_FREE_LIMIT}通</span>
+      <section>
+        <h2 className="mb-2 text-sm font-bold text-neutral-600">リペア案内の成果</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <Stat accent label="案内経由の施術売上" value={yen(r.reminderSales)} delta={changeRate(r.reminderSales, p.reminderSales)} sub={`来店 ${r.reminderVisits}件`} />
+          <Stat accent label="利用料金に対する倍率" value={r.roiMultiple != null ? `${r.roiMultiple}倍` : "—"} sub={`経由売上 ÷ 月額${yen(MONTHLY_FEE)}`} />
+          <Stat label="案内の送信" value={`${r.remindersSent}通`} sub={r.remindersFailed ? `失敗 ${r.remindersFailed}通` : "失敗なし"} />
+          <Stat label="案内→予約の転換率" value={r.conversion ? pct(r.conversion.booked, r.conversion.sent) : "—"} sub={`予約 ${r.reminderBookings}件`} />
         </div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-neutral-100">
-          <div
-            className={`h-full ${pushCount >= 190 ? "bg-red-500" : pushCount >= 150 ? "bg-amber-500" : "bg-brand-500"}`}
-            style={{ width: `${Math.min(100, (pushCount / LINE_FREE_LIMIT) * 100)}%` }}
-          />
-        </div>
-        <p className="mt-2 text-xs text-neutral-500">LINE公式アカウントの無料プランは月200通です。190通に達すると、その月の自動案内を止めます。</p>
-      </section>
-
-      <section className="card">
-        <h2 className="mb-1 font-bold">この月の来店</h2>
-        <p className="text-sm">
-          {visitRows.length}件・{new Set(visitRows.map((v) => v.customer_id)).size}人・売上 {yen(sales)}
+        <p className="mt-2 text-xs leading-relaxed text-neutral-500">
+          「案内経由」は、案内を送ってから14日以内に入った予約（電話・ホットペッパーで入った予約を含む）の来店です。売上は来店記録の金額で、取り消した予約は含みません。
+          <b>案内がなくても来店していた可能性があるため、リペアコールによる純粋な売上の増加分とは限りません。</b>
         </p>
       </section>
 
-      <Link href="/app/customers/lapsed" className="card flex items-center justify-between active:bg-neutral-50">
-        <span>
-          <span className="font-bold">来なくなったお客さま</span>
-          <span className="block text-xs text-neutral-500">{LAPSED_DAYS}日以上ご来店がない方</span>
-        </span>
-        <span className="text-lg font-bold">{lapsed.count ?? 0}人 →</span>
-      </Link>
+      <section>
+        <h2 className="mb-2 text-sm font-bold text-neutral-600">お店全体</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="施術売上" value={yen(r.sales)} delta={changeRate(r.sales, p.sales)} />
+          <Stat label="来店人数" value={`${r.customers}人`} delta={changeRate(r.customers, p.customers)} sub={`来店 ${r.visits}件`} />
+          <Stat label="新規 / リピーター" value={`${r.newCustomers} / ${r.repeaters}人`} sub="その月が初来店なら新規" />
+          <Stat label="新規の再来店率" value={r.newReturnRate ? pct(r.newReturnRate.returned, r.newReturnRate.base) : "—"} sub={r.newReturnRate ? `前月の新規 ${r.newReturnRate.base}人中 ${r.newReturnRate.returned}人が45日以内に再来店` : "まだ計測できません（45日たっていない）"} />
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-sm font-bold text-neutral-600">今日の時点</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="LINE連携率" value={visited.length ? pct(linked, visited.length) : "—"} sub={`来店したお客さま ${visited.length}人中 ${linked}人`} />
+          <Stat label="7日以内にリペア時期" value={`${dueSoon}人`} sub="予約がまだの人" />
+          <Link href="/app/customers/lapsed" className="block"><Stat label="来なくなったお客さま" value={`${lapsed}人 →`} sub={`${salon.lapsed_days}日以上来店なし`} /></Link>
+          <Stat label="LINE送信（この月）" value={`${pushCount} / ${limit}通`} sub={`残り ${Math.max(0, limit - pushCount)}通`} />
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-sm font-bold text-neutral-600">過去12か月</h2>
+        <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+          <table className="w-full min-w-[340px] text-sm">
+            <thead className="text-left text-xs text-neutral-500">
+              <tr><th className="px-3 py-2">月</th><th className="px-2 py-2 text-right">売上</th><th className="px-2 py-2 text-right">来店</th><th className="px-3 py-2 text-right">案内経由</th></tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {history.map((h) => (
+                <tr key={h.month}>
+                  <td className="px-3 py-1.5"><Link href={`/app/report?month=${h.month}`} className="text-brand-600 underline">{Number(h.month.slice(5))}月</Link></td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{yen(h.sales)}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{h.customers}人</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{yen(h.reminderSales)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

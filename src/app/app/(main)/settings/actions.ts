@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -9,13 +10,15 @@ import { getBotInfo, setWebhookEndpoint, testWebhook } from "@/lib/line";
 import { randomInt } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl, webhookUrl } from "@/lib/url";
-import { stripe } from "@/lib/stripe";
+import { priceIdFor, stripe } from "@/lib/stripe";
 
 export type SettingsState = { ok?: boolean; error?: string; message?: string };
 
 const salonSchema = z.object({
   name: z.string().trim().min(1, "サロン名を入力してください").max(100),
   default_repair_days: z.coerce.number().int().min(7, "7〜90日で入力してください").max(90, "7〜90日で入力してください"),
+  monthly_push_limit: z.coerce.number().int().min(0, "月間上限は0以上で入力してください").max(1_000_000),
+  lapsed_days: z.coerce.number().int().min(14, "休眠の判定は14〜365日で入力してください").max(365, "休眠の判定は14〜365日で入力してください"),
 });
 
 export async function saveSalonSettings(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
@@ -23,6 +26,8 @@ export async function saveSalonSettings(_prev: SettingsState, fd: FormData): Pro
   const parsed = salonSchema.safeParse({
     name: fd.get("name"),
     default_repair_days: String(fd.get("default_repair_days") ?? "").normalize("NFKC"),
+    monthly_push_limit: String(fd.get("monthly_push_limit") ?? "").normalize("NFKC"),
+    lapsed_days: String(fd.get("lapsed_days") ?? "").normalize("NFKC"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "入力内容を確認してください" };
 
@@ -70,6 +75,7 @@ export async function saveLineSettings(_prev: SettingsState, fd: FormData): Prom
   if (error) return { error: `保存できませんでした（${error.message}）` };
 
   await admin.from("events").insert({ salon_id: salon.id, type: "line_connected", props: {} });
+  await audit({ salonId: salon.id, actorUserId: (await requireSalon()).userId, action: "line_settings_updated" });
   revalidatePath("/app", "layout");
 
   // Webhook の送り先を登録してテストする（署名の検証が通れば、シークレットも正しい）
@@ -143,4 +149,36 @@ export async function confirmRepairDays(_prev: SettingsState, fd: FormData): Pro
   await supabase.from("events").insert({ salon_id: salon.id, type: "setup_repair_days", props: { days } });
   revalidatePath("/app", "layout");
   return { ok: true, message: `${days}日で設定しました` };
+}
+
+/**
+ * ベータ版・体験終了後のサロンが、自分の意思で有料プランに申し込む（Stripe Checkout）。
+ * ベータ期間が2日以上残っていれば、その終了日まで無料のまま、終了日から課金を始める。
+ */
+export async function startUpgradeCheckout(plan: "monthly" | "yearly") {
+  const { salon, userId } = await requireSalon();
+  if (salon.stripe_subscription_id && ["active", "trialing", "past_due"].includes(salon.subscription_status)) {
+    redirect("/app/settings#billing");
+  }
+  const admin = createAdminClient();
+  const { data: user } = await admin.auth.admin.getUserById(userId);
+  const base = await getBaseUrl();
+
+  const betaEnd = salon.beta_ends_at ? new Date(salon.beta_ends_at).getTime() : 0;
+  const trialEnd = betaEnd > Date.now() + 2 * 86_400_000 ? Math.floor(betaEnd / 1000) : undefined;
+
+  const session = await stripe().checkout.sessions.create({
+    mode: "subscription",
+    locale: "ja",
+    line_items: [{ price: await priceIdFor(plan), quantity: 1 }],
+    payment_method_collection: "always",
+    customer_email: user.user?.email,
+    client_reference_id: salon.id,
+    subscription_data: { metadata: { plan, salon_id: salon.id }, ...(trialEnd ? { trial_end: trialEnd } : {}) },
+    metadata: { plan, salon_id: salon.id, upgrade_from: salon.subscription_status },
+    success_url: `${base}/app/settings?upgraded=1#billing`,
+    cancel_url: `${base}/app/settings#billing`,
+  });
+  if (!session.url) throw new Error("お申し込みページを開けませんでした");
+  redirect(session.url);
 }

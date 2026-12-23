@@ -4,10 +4,8 @@ import Link from "next/link";
 import { requireSalon } from "@/lib/auth";
 import { ActionForm } from "@/components/action-form";
 import { PageLoading } from "@/components/loading";
-import { CopyField } from "@/components/copy-field";
 import { formatDateLong, jstDate } from "@/lib/date";
-import { getBaseUrl } from "@/lib/url";
-import { openBillingPortal, saveSalonSettings } from "./actions";
+import { openBillingPortal, saveSalonSettings, startUpgradeCheckout } from "./actions";
 import { TemplateForm } from "./template-form";
 
 export const metadata: Metadata = { title: "設定" };
@@ -28,6 +26,8 @@ const STATUS_LABEL: Record<string, string> = {
   active: "ご契約中",
   past_due: "お支払い確認中",
   canceled: "解約済み",
+  beta: "ベータ版（無料）",
+  beta_expired: "ベータ版の無料期間終了（読み取り専用）",
   unpaid: "未払い",
   incomplete: "手続き未完了",
   incomplete_expired: "手続き期限切れ",
@@ -36,7 +36,6 @@ const STATUS_LABEL: Record<string, string> = {
 
 async function Settings() {
   const { salon } = await requireSalon();
-  const base = await getBaseUrl();
   const connected = Boolean(salon.line_connected_at);
   return (
     <div className="space-y-4">
@@ -53,6 +52,25 @@ async function Settings() {
         </span>
       </Link>
 
+      <nav className="card divide-y divide-neutral-100 p-0">
+        {[
+          ["/app/settings/menus", "施術メニュー", "施術時間・料金・リペア周期"],
+          ["/app/settings/hours", "営業時間・休業日", "営業時間、休憩、臨時休業、受付締切"],
+          ["/app/settings/staff", "スタッフ", "スタッフごとに予約を管理"],
+          ["/app/referral", "お知り合いのサロンを紹介", "1店舗の紹介で1か月無料（12店舗で1年間無料）"],
+          ["/app/feedback", "ご意見・不具合の報告", "改善のためのご意見をお送りください"],
+          ["/app/settings/data", "データとアカウント", "CSVの書き出し・データの保持・退会・操作の記録"],
+        ].map(([href, title, sub]) => (
+          <Link key={href} href={href} className="flex items-center justify-between px-4 py-3 active:bg-neutral-50">
+            <span>
+              <span className="block font-semibold">{title}</span>
+              <span className="block text-xs text-neutral-500">{sub}</span>
+            </span>
+            <span className="text-neutral-400">›</span>
+          </Link>
+        ))}
+      </nav>
+
       <section className="card">
         <h2 className="mb-3 font-bold">サロン情報</h2>
         <ActionForm action={saveSalonSettings} submitLabel="保存する">
@@ -65,6 +83,23 @@ async function Settings() {
             <div className="flex items-center gap-2">
               <input id="default_repair_days" name="default_repair_days" inputMode="numeric" required defaultValue={salon.default_repair_days} className="input w-24" />
               <span className="text-sm text-neutral-600">日（前回の来店からこの日数でリペア案内）</span>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="monthly_push_limit" className="label">LINEの月間送信上限</label>
+            <div className="flex items-center gap-2">
+              <input id="monthly_push_limit" name="monthly_push_limit" inputMode="numeric" required defaultValue={salon.monthly_push_limit} className="input w-28" />
+              <span className="text-sm text-neutral-600">通（この数に達したら、その月の自動案内を止めます）</span>
+            </div>
+            <p className="mt-1 text-xs text-neutral-500">
+              LINE公式アカウントの無料プランは月200通です（初期値190通）。有料プランにした場合は、その通数より少し少ない数にしてください。手動で送ったメッセージも数に含めて判定します。
+            </p>
+          </div>
+          <div>
+            <label htmlFor="lapsed_days" className="label">「来なくなったお客さま」とみなす日数</label>
+            <div className="flex items-center gap-2">
+              <input id="lapsed_days" name="lapsed_days" inputMode="numeric" required defaultValue={salon.lapsed_days} className="input w-24" />
+              <span className="text-sm text-neutral-600">日以上ご来店がない</span>
             </div>
           </div>
         </ActionForm>
@@ -85,29 +120,42 @@ async function Settings() {
             <span className="block text-neutral-600">無料体験は {formatDateLong(jstDate(salon.trial_ends_at))} まで</span>
           )}
         </p>
-        {salon.stripe_subscription_id ? (
+        {(salon.subscription_status === "beta" || salon.subscription_status === "beta_expired") && (
+          <p className="text-sm text-neutral-700">
+            {salon.subscription_status === "beta" && salon.beta_ends_at
+              ? `無料期間は ${formatDateLong(jstDate(new Date(new Date(salon.beta_ends_at).getTime() - 1).toISOString()))} までです。`
+              : salon.data_retain_until
+                ? `データは ${formatDateLong(jstDate(salon.data_retain_until))} まで保持しています。`
+                : ""}
+            自動で課金されることはありません。続けてお使いいただく場合は、下からお申し込みください。
+          </p>
+        )}
+        {salon.stripe_subscription_id && ["active", "trialing", "past_due"].includes(salon.subscription_status) ? (
           <form action={openBillingPortal}>
             <button className="btn-secondary w-full">カード変更・領収書・解約</button>
           </form>
+        ) : salon.stripe_subscription_id || salon.subscription_status.startsWith("beta") || salon.subscription_status === "canceled" ? (
+          <div className="space-y-2">
+            <form action={startUpgradeCheckout.bind(null, "monthly")}>
+              <button className="btn-primary w-full">月額プランで続ける（7,480円・税込）</button>
+            </form>
+            <form action={startUpgradeCheckout.bind(null, "yearly")}>
+              <button className="btn-secondary w-full">年額プランで続ける（74,800円・税込／2か月分お得）</button>
+            </form>
+            <p className="text-xs text-neutral-500">
+              お支払い画面（Stripe）でカードを登録すると有料プランが始まります。{salon.subscription_status === "beta" ? "無料期間が2日以上残っている場合、課金は無料期間の終了後から始まります。" : ""}
+            </p>
+          </div>
         ) : (
           <p className="text-xs text-neutral-500">お支払い情報が登録されていません（テスト用アカウント）</p>
         )}
       </section>
 
-      {salon.referral_code && (
-        <section className="card space-y-3">
-          <h2 className="font-bold">お知り合いのサロンを紹介する</h2>
-          <p className="text-sm leading-relaxed text-neutral-700">
-            紹介したサロンが有料プランに切り替わると、<b>こちらも相手も1か月分（7,480円）割引</b>になります。
-          </p>
-          <CopyField label="紹介コード" value={salon.referral_code} />
-          <CopyField label="紹介用URL" value={`${base}/?ref=${salon.referral_code}#pricing`} />
-        </section>
-      )}
 
       <nav className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-xs text-neutral-500">
         <Link href="/legal/tokushoho">特定商取引法に基づく表記</Link>
         <Link href="/legal/terms">利用規約</Link>
+        <Link href="/legal/referral">紹介制度の規約</Link>
         <Link href="/legal/privacy">プライバシーポリシー</Link>
       </nav>
     </div>

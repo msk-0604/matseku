@@ -1,5 +1,6 @@
 "use server";
 
+import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -121,6 +122,7 @@ export async function deleteCustomer(customerId: string) {
 
   const { error } = await supabase.from("customers").delete().eq("id", customerId);
   if (error) throw new Error(`削除できませんでした（${error.message}）`);
+  await audit({ salonId: (await requireSalon()).salon.id, actorUserId: (await requireSalon()).userId, action: "customer_deleted", targetType: "customer", targetId: customerId });
 
   revalidatePath("/app/customers");
   redirect("/app/customers");
@@ -133,4 +135,18 @@ export async function createLinkToken(customerId: string) {
 
   const token = await issueLinkToken(supabase, customerId);
   redirect(`/app/customers/${customerId}/link?t=${token}`);
+}
+
+/** お客さまを無効化／有効に戻す（一覧・リペア案内の対象外にする。データは残す） */
+export async function setCustomerArchived(customerId: string, archived: boolean) {
+  const { supabase, salon } = await requireSalon();
+  const { error } = await supabase
+    .from("customers")
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq("id", customerId);
+  if (error) throw new Error(`変更できませんでした（${error.message}）`);
+  await supabase.from("events").insert({ salon_id: salon.id, type: archived ? "customer_archived" : "customer_unarchived", props: {} });
+  revalidatePath("/app/customers");
+  revalidatePath(`/app/customers/${customerId}`);
+  redirect(`/app/customers/${customerId}`);
 }

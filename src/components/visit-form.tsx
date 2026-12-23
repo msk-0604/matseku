@@ -4,7 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import type { VisitFormState } from "@/app/app/(main)/visits/actions";
 import { createClient } from "@/lib/supabase/client";
 import { COLORS, CURLS, LENGTHS, MENU_PRESETS, SIDES, TECHNIQUES, THICKNESSES, ZONES } from "@/lib/lash";
-import type { LashDesign, ZoneLengths } from "@/lib/types";
+import type { LashDesign, Menu, Staff, ZoneLengths } from "@/lib/types";
 
 type Initial = {
   visited_at: string;
@@ -12,6 +12,10 @@ type Initial = {
   price: number | null;
   note: string | null;
   lash_design: LashDesign;
+  menu_id?: string | null;
+  staff_id?: string | null;
+  products?: string | null;
+  next_repair_days?: number | null;
 };
 
 type Props = {
@@ -22,6 +26,10 @@ type Props = {
   existingPhotos: { id: string; url: string }[];
   submitLabel: string;
   prefillNote?: string;
+  staff?: Staff[];
+  menus?: Menu[];
+  /** 周期を空欄にしたときに使われる日数（顧客の設定またはサロンの初期値） */
+  fallbackRepairDays?: number;
 };
 
 type Upload = { key: string; previewUrl: string; path?: string; status: "uploading" | "done" | "error" };
@@ -52,8 +60,14 @@ function FieldError({ msg }: { msg?: string }) {
   return msg ? <p className="mt-1 text-sm text-red-600">{msg}</p> : null;
 }
 
-export function VisitForm({ action, salonId, visitId, initial, existingPhotos, submitLabel, prefillNote }: Props) {
+export function VisitForm({ action, salonId, visitId, initial, existingPhotos, submitLabel, prefillNote, staff = [], menus = [], fallbackRepairDays = 21 }: Props) {
   const [state, formAction, pending] = useActionState(action, {});
+  const [menuId, setMenuId] = useState<string>(initial.menu_id ?? "");
+  const [menuName, setMenuName] = useState<string>(initial.menu ?? "");
+  const [price, setPrice] = useState<string>(initial.price != null ? String(initial.price) : "");
+  const [staffId, setStaffId] = useState<string>(initial.staff_id ?? staff[0]?.id ?? "");
+  const [nextDays, setNextDays] = useState<string>(initial.next_repair_days != null ? String(initial.next_repair_days) : "");
+  const chip = (on: boolean) => `rounded-full border px-3 py-1.5 text-sm ${on ? "border-brand-600 bg-brand-600 text-white" : "border-neutral-300"}`;
   const fe = state.fieldErrors ?? {};
   const d = initial.lash_design ?? {};
 
@@ -110,7 +124,32 @@ export function VisitForm({ action, salonId, visitId, initial, existingPhotos, s
         startTransition(() => formAction(fd));
       }}
     >
+      <input type="hidden" name="menu_id" value={menuId} />
+      <input type="hidden" name="staff_id" value={staffId} />
+      <input type="hidden" name="next_repair_days" value={nextDays} />
       <section className="card space-y-4">
+        {menus.length > 0 && (
+          <div>
+            <span className="label">メニュー</span>
+            <div className="flex flex-wrap gap-2">
+              {menus.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={chip(menuId === m.id)}
+                  onClick={() => {
+                    setMenuId(m.id);
+                    setMenuName(m.name);
+                    if (m.price != null) setPrice(String(m.price));
+                    setNextDays(m.repair_days != null ? String(m.repair_days) : "");
+                  }}
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="visited_at" className="label">来店日 <span className="text-red-600">*</span></label>
@@ -119,17 +158,37 @@ export function VisitForm({ action, salonId, visitId, initial, existingPhotos, s
           </div>
           <div>
             <label htmlFor="price" className="label">金額（円）</label>
-            <input id="price" name="price" inputMode="numeric" defaultValue={initial.price ?? ""} className="input" placeholder="6000" />
+            <input id="price" name="price" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} className="input" placeholder="6000" />
             <FieldError msg={fe.price} />
           </div>
         </div>
         <div>
-          <label htmlFor="menu" className="label">メニュー</label>
-          <input id="menu" name="menu" list="menu-presets" defaultValue={initial.menu ?? ""} className="input" placeholder="付け放題" />
+          <label htmlFor="menu" className="label">{menus.length ? "メニュー名（変更する場合）" : "メニュー"}</label>
+          <input id="menu" name="menu" list="menu-presets" value={menuName} onChange={(e) => { setMenuName(e.target.value); setMenuId(""); }} className="input" placeholder="付け放題" />
           <datalist id="menu-presets">
             {MENU_PRESETS.map((m) => <option key={m} value={m} />)}
           </datalist>
           <FieldError msg={fe.menu} />
+        </div>
+        {staff.length > 1 && (
+          <div>
+            <span className="label">担当スタッフ</span>
+            <div className="flex flex-wrap gap-2">
+              {staff.map((s) => (
+                <button key={s.id} type="button" className={chip(staffId === s.id)} onClick={() => setStaffId(s.id)}>{s.name}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <span className="label">次回リペア案内までの日数</span>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={chip(nextDays === "")} onClick={() => setNextDays("")}>いつもどおり（{fallbackRepairDays}日）</button>
+            {[14, 21, 28, 35].map((n) => (
+              <button key={n} type="button" className={chip(nextDays === String(n))} onClick={() => setNextDays(String(n))}>{n}日</button>
+            ))}
+          </div>
+          <FieldError msg={fe.next_repair_days} />
         </div>
       </section>
 
@@ -229,6 +288,8 @@ export function VisitForm({ action, salonId, visitId, initial, existingPhotos, s
         </div>
 
         <div>
+          <label htmlFor="products" className="label">使用商材（任意）</label>
+          <input id="products" name="products" maxLength={500} defaultValue={initial.products ?? ""} className="input mb-4" placeholder="例：〇〇社 セーブル 0.07 Cカール" />
           <label htmlFor="ld_next_note" className="label">次回への申し送り</label>
           <textarea id="ld_next_note" name="ld_next_note" rows={2} defaultValue={d.next_note ?? ""} className="input" placeholder="例：目尻をもう少し長めに希望" />
         </div>

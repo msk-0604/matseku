@@ -36,9 +36,9 @@ async function VisitDetail({ params }: { params: PageProps<"/app/visits/[id]">["
   const { supabase } = await requireSalon();
   const { data: visit } = await supabase
     .from("visits")
-    .select("*, customers(name), visit_photos(id, storage_path, created_at)")
+    .select("*, customers(name), staff(name), visit_photos(id, storage_path, created_at)")
     .eq("id", id)
-    .maybeSingle<Visit & { customers: { name: string }; visit_photos: { id: string; storage_path: string; created_at: string }[] }>();
+    .maybeSingle<Visit & { customers: { name: string }; staff: { name: string } | null; visit_photos: { id: string; storage_path: string; created_at: string }[] }>();
   if (!visit) notFound();
 
   const d = visit.lash_design ?? {};
@@ -96,6 +96,9 @@ async function VisitDetail({ params }: { params: PageProps<"/app/visits/[id]">["
           <Row label="本数" value={d.count ? `${d.count}本` : null} />
           <Row label="カラー" value={d.color} />
           <Row label="グルー" value={d.glue} />
+          <Row label="使用商材" value={visit.products} />
+          <Row label="担当" value={visit.staff?.name} />
+          <Row label="次回の案内" value={visit.next_repair_days ? `${visit.next_repair_days}日後` : "いつもどおり"} />
           <Row label="申し送り" value={d.next_note} />
         </dl>
       </section>

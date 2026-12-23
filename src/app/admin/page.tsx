@@ -8,6 +8,8 @@ const STATUS: Record<string, string> = {
   trialing: "体験中",
   active: "有料",
   past_due: "支払い遅れ",
+  beta: "ベータ中",
+  beta_expired: "ベータ終了",
   canceled: "解約",
   unpaid: "未払い",
   incomplete: "未完了",
@@ -49,6 +51,7 @@ async function Dashboard() {
         <Kpi label="MRR" value={yen(m.mrr)} sub="有料店舗の月額換算" />
         <Kpi label="有料店舗" value={`${m.paidCount}店`} />
         <Kpi label="体験中" value={`${m.trialCount}店`} />
+        <Kpi label="ベータ中" value={`${m.betaCount}店`} sub="カード登録なし" />
         <Kpi label="体験→有料" value={pct(m.conversion.converted, m.conversion.ended)} sub={`${m.conversion.converted} / ${m.conversion.ended}店（体験終了分）`} />
         <Kpi label="今月の解約率" value={pct(m.churn.canceled, m.churn.base)} sub={`${m.churn.canceled}店 解約`} />
         <Kpi label="初期設定の完了率" value={pct(m.setupRate.done, m.setupRate.total)} sub={`${m.setupRate.done} / ${m.setupRate.total}店`} />
@@ -56,7 +59,8 @@ async function Dashboard() {
       </section>
 
       <section>
-        <h2 className="mb-2 font-bold">解約リスクの店舗（{risky.length}）</h2>
+        <h2 className="mb-1 font-bold">解約リスクの店舗（{risky.length}）</h2>
+        <p className="mb-2 text-xs text-neutral-500">利用状況からの<b>推定</b>です（実際に解約するとは限りません）。赤いラベルが判定の理由です。</p>
         {risky.length === 0 ? (
           <p className="text-sm text-neutral-500">ありません</p>
         ) : (
@@ -142,7 +146,7 @@ function SalonRow({ s, today }: { s: SalonMetric; today: string }) {
         {check(s.setupSteps.slots, "枠")}
       </td>
       <td className="px-3 py-2 text-right tabular-nums">{s.reminderBookingsThisMonth}</td>
-      <td className={`px-3 py-2 text-right tabular-nums ${s.pushThisMonth >= 190 ? "font-bold text-red-600" : ""}`}>{s.pushThisMonth} / 200</td>
+      <td className={`px-3 py-2 text-right tabular-nums ${s.pushThisMonth >= s.pushLimit ? "font-bold text-red-600" : ""}`}>{s.pushThisMonth} / {s.pushLimit}</td>
       <td className="px-3 py-2 text-xs">{s.lastActiveDay ? formatDate(s.lastActiveDay, today) : "—"}</td>
       <td className="px-3 py-2 text-xs">{s.source}</td>
     </tr>

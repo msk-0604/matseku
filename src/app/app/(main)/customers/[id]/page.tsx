@@ -36,6 +36,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function LineStatus({ c }: { c: Customer }) {
   if (!c.line_user_id) return <span className="chip bg-neutral-100 text-neutral-600">LINE未連携</span>;
   if (c.line_blocked) return <span className="chip bg-neutral-200 text-neutral-700">LINEブロック中</span>;
+  if (c.notify_opt_out_at) return <span className="chip bg-amber-100 text-amber-800">LINE連携済み・ご本人が配信停止</span>;
   return <span className="chip bg-green-100 text-green-700">LINE連携済み</span>;
 }
 
@@ -48,11 +49,11 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
     supabase.from("customers").select("*").eq("id", id).maybeSingle<Customer>(),
     supabase
       .from("visits")
-      .select("id, visited_at, menu, price, lash_design, note, visit_photos(count)")
+      .select("id, visited_at, menu, price, lash_design, note, next_repair_days, visit_photos(count), staff(name), menus(repair_days)")
       .eq("customer_id", id)
       .order("visited_at", { ascending: false })
       .order("created_at", { ascending: false })
-      .overrideTypes<(Visit & { visit_photos: { count: number }[] })[], { merge: false }>(),
+      .overrideTypes<(Visit & { visit_photos: { count: number }[]; staff: { name: string } | null; menus: { repair_days: number | null } | null })[], { merge: false }>(),
     supabase
       .from("bookings")
       .select("id, source, channel, starts_at, ends_at")
@@ -66,12 +67,16 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
   if (!customer) notFound();
   const visits = visitsData ?? [];
 
-  const repairDays = customer.repair_days ?? salon.default_repair_days;
   const last = visits[0];
+  // 周期：来店記録の次回周期 → 顧客の設定 → メニュー → 店の初期値（毎朝の自動案内と同じ順番）
+  const repairDays = last?.next_repair_days ?? customer.repair_days ?? last?.menus?.repair_days ?? salon.default_repair_days;
   const nextRepair = last ? addDays(last.visited_at, repairDays) : null;
 
   return (
     <div className="mt-2 space-y-4">
+      {customer.archived_at && (
+        <p className="rounded-lg bg-neutral-200 px-3 py-2 text-sm text-neutral-700">このお客さまは無効になっています（一覧・リペア案内の対象外）。編集画面から有効に戻せます。</p>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold break-words">{customer.name}</h1>
@@ -104,6 +109,7 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
           <b>次回のご予約：</b>{formatSlot(upcoming.starts_at, upcoming.ends_at, today)}
           <span className="chip ml-2 bg-white text-neutral-600">{channelShort(upcoming.channel)}</span>
           {upcoming.source === "reminder" && <span className="chip ml-2 bg-brand-100 text-brand-700">案内から</span>}
+          <Link href={`/app/bookings/${upcoming.id}/edit`} className="ml-2 text-brand-600 underline">変更</Link>
         </section>
       )}
 
@@ -158,7 +164,7 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
                       <span className="font-semibold">{formatDate(v.visited_at, today)}</span>
                       <span className="text-sm text-neutral-700">{yen(v.price)}</span>
                     </div>
-                    <div className="text-sm text-neutral-700">{v.menu || "（メニュー未入力）"}</div>
+                    <div className="text-sm text-neutral-700">{v.menu || "（メニュー未入力）"}{v.staff?.name ? <span className="text-xs text-neutral-500">・{v.staff.name}</span> : null}</div>
                     {summarizeLash(v.lash_design) && (
                       <div className="mt-0.5 text-xs text-neutral-500">{summarizeLash(v.lash_design)}</div>
                     )}

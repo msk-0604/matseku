@@ -38,7 +38,7 @@ export default function ReferralTermsPage() {
       <h2>第6条（変更・終了）</h2>
       <p>当方は、本制度の内容を変更し、または終了することがあります。その場合は事前に管理画面またはメールでお知らせします。変更前に成立した有料契約に対する無料月は、変更後も有効です。</p>
 
-      <p className="text-neutral-500">制定日：【要記入】</p>
+      <p className="text-neutral-500">制定日：2026年12月24日</p>
     </>
   );
 }

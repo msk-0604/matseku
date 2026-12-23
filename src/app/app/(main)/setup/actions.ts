@@ -84,7 +84,7 @@ export async function sendTestReminder(): Promise<WizardState> {
     visitedAt,
     // 見本なので、予約ページはオーナー自身ではなく説明用（押しても予約は入らない）
     bookUrl: `${await getBaseUrl()}/app/setup?test=1`,
-    text: `【テスト配信】${renderTemplate(row.reminder_template, { name: "お客さま", salonName: salon.name, visitedAt, days: 21 })}`,
+    text: `【テスト配信】${renderTemplate(row.reminder_template, { name: "山田 花子", salonName: salon.name, visitedAt, days: 21 })}`,
   });
   const res = await pushMessage(token, row.owner_line_user_id, [message], crypto.randomUUID());
   if (!res.ok) {

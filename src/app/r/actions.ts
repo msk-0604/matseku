@@ -1,6 +1,7 @@
 "use server";
 
 import { readBookingToken } from "@/lib/booking-link";
+import { stripHonorific } from "@/lib/text";
 import { sign } from "@/lib/crypto";
 import { isActiveStatus } from "@/lib/billing";
 import { formatSlot } from "@/lib/date";
@@ -118,7 +119,7 @@ export async function loadBookingPage(token: string): Promise<BookingPageData> {
   return {
     ok: true,
     salonName: r.salon.name,
-    customerName: r.customer.name,
+    customerName: stripHonorific(r.customer.name),
     upcoming,
     slots,
     menus: (menus ?? []) as MenuView[],
@@ -175,7 +176,7 @@ export async function bookByToken(token: string, slotId: string, menuId: string 
     props: { source: reminderId ? "reminder" : "direct", channel: "line", from_reminder_link: Boolean(r.reminderId) },
   });
   const booked = await findUpcoming(r.admin, r.salon.id, r.customer.id);
-  if (booked) await notifySalon(r.admin, r.salon.id, `${r.customer.name}さんがLINEから予約しました`, [`日時：${formatSlot(booked.starts_at, booked.ends_at)}`]);
+  if (booked) await notifySalon(r.admin, r.salon.id, `${stripHonorific(r.customer.name)}さんがLINEから予約しました`, [`日時：${formatSlot(booked.starts_at, booked.ends_at)}`]);
   return booked ? { ok: true, booking: booked } : { ok: false, error: "予約を確認できませんでした" };
 }
 
@@ -200,7 +201,7 @@ export async function rescheduleByToken(token: string, bookingId: string, slotId
   await r.admin.from("events").insert({ salon_id: r.salon.id, type: "booking_rescheduled", props: { by: "customer" } });
   const after = await findUpcoming(r.admin, r.salon.id, r.customer.id);
   if (after) {
-    await notifySalon(r.admin, r.salon.id, `${r.customer.name}さんが予約を変更しました`, [
+    await notifySalon(r.admin, r.salon.id, `${stripHonorific(r.customer.name)}さんが予約を変更しました`, [
       `変更前：${formatSlot(before.starts_at, before.ends_at)}`,
       `変更後：${formatSlot(after.starts_at, after.ends_at)}`,
     ]);
@@ -216,7 +217,7 @@ export async function cancelByToken(token: string, bookingId: string): Promise<{
   const { data: ok } = await r.admin.rpc("customer_cancel_booking", { p_salon_id: r.salon.id, p_customer_id: r.customer.id, p_booking_id: bookingId });
   if (!ok) return { ok: false, error: "前日20時を過ぎたため、ここではキャンセルできません。サロンへ直接ご連絡ください" };
   await r.admin.from("events").insert({ salon_id: r.salon.id, type: "booking_canceled", props: { by: "customer" } });
-  await notifySalon(r.admin, r.salon.id, `${r.customer.name}さんが予約をキャンセルしました`, [`日時：${formatSlot(before.starts_at, before.ends_at)}`]);
+  await notifySalon(r.admin, r.salon.id, `${stripHonorific(r.customer.name)}さんが予約をキャンセルしました`, [`日時：${formatSlot(before.starts_at, before.ends_at)}`]);
   return { ok: true };
 }
 

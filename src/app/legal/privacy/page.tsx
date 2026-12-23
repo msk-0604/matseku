@@ -60,7 +60,7 @@ export default function PrivacyPage() {
       <p>ご本人からの開示・訂正・利用停止・削除等の請求には、法令に従い対応します。下記の窓口までご連絡ください。</p>
 
       <h2>11. お問い合わせ窓口</h2>
-      <p>山本真樹（屋号：Stark Lab）<br />滋賀県大津市坂本6丁目15-28<br />電話：080-9064-0604</p>
+      <p>山本真樹（屋号：Stark Lab）<br />滋賀県大津市坂本6丁目15-28<br />電話：080-9064-0604<br />メール：yamamasaki0604@icloud.com</p>
 
       <p className="text-neutral-500">制定日：2026年12月24日</p>
     </>

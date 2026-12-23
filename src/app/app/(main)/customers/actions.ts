@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireSalon } from "@/lib/auth";
-import { digitsOnly, toHiragana } from "@/lib/text";
+import { digitsOnly, stripHonorific, toHiragana } from "@/lib/text";
 import { issueLinkToken } from "@/lib/link-token";
 import { lineConnected } from "@/lib/setup";
 
@@ -60,8 +60,8 @@ const customerSchema = z.object({
 function formToObject(fd: FormData) {
   const s = (k: string) => String(fd.get(k) ?? "");
   return {
-    name: s("name"),
-    name_kana: s("name_kana"),
+    name: stripHonorific(s("name")),
+    name_kana: s("name") !== stripHonorific(s("name")) ? stripHonorific(s("name_kana")) : s("name_kana"),
     phone: s("phone"),
     birthday: s("birthday"),
     memo: s("memo"),

@@ -8,6 +8,7 @@ import { detectIntent } from "@/lib/keywords";
 import { isActiveStatus } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
+import { stripHonorific } from "@/lib/text";
 
 /*
  * LINE の Webhook（サロンごとのURL）
@@ -177,7 +178,7 @@ async function onText(admin: Admin, salon: Salon, token: string, base: string, u
 
   // 「予約」と送られたら専用URLを返信
   const url = bookingUrl(base, { salonId: salon.id, customerId: customer.id });
-  await replyMessage(token, replyToken, [bookButton(salon.name, url, `${customer.name}さま、ご希望の日時をお選びください。`)]);
+  await replyMessage(token, replyToken, [bookButton(salon.name, url, `${stripHonorific(customer.name)}さま、ご希望の日時をお選びください。`)]);
 }
 
 async function linkByCode(admin: Admin, salon: Salon, token: string, base: string, userId: string, replyToken: string, code: string) {
@@ -220,7 +221,7 @@ async function linkByCode(admin: Admin, salon: Salon, token: string, base: strin
   await admin.from("events").insert({ salon_id: salon.id, type: "line_linked", props: {} });
 
   const messages: unknown[] = [
-    text(`${customer.name}さま、${salon.name}とのLINE連携が完了しました。\nリペアの時期が近づいたら、こちらのLINEでお知らせします。\n\n・ご予約したいときは「予約」と送ってください\n・お知らせが不要なときは「配信停止」と送ってください`),
+    text(`${stripHonorific(customer.name)}さま、${salon.name}とのLINE連携が完了しました。\nリペアの時期が近づいたら、こちらのLINEでお知らせします。\n\n・ご予約したいときは「予約」と送ってください\n・お知らせが不要なときは「配信停止」と送ってください`),
   ];
   if (salon.line_basic_id && !(await isFriend(token, userId))) {
     messages.push(text(`お知らせを受け取るには、友だち追加をお願いします。\n${addFriendUrl(salon.line_basic_id)}`));

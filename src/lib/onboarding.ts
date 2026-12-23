@@ -37,3 +37,27 @@ export async function sendSetupEmail(email: string, baseUrl: string, salonName: 
   await sendEmail({ to: email, subject: "【リペアコール】パスワードの設定をお願いします", html, text });
   return { userId: res.data.user.id };
 }
+
+/**
+ * パスワード再設定のメール。Supabase 標準のメール（プロジェクトのメンバーにしか届かず、1時間に数通まで）
+ * は使わず、アプリのメール送信（Resend）で送る。登録がないメールアドレスには何もしない。
+ */
+export async function sendPasswordResetEmail(email: string, baseUrl: string): Promise<void> {
+  const admin = createAdminClient();
+  const res = await admin.auth.admin.generateLink({ type: "recovery", email });
+  if (res.error || !res.data.properties?.hashed_token) return;
+  const url = `${baseUrl}/auth/confirm?${new URLSearchParams({
+    token_hash: res.data.properties.hashed_token,
+    type: "recovery",
+    next: "/app/set-password",
+  })}`;
+  const { html, text } = simpleEmail(
+    [
+      "リペアコールのパスワード再設定のご依頼を受け付けました。",
+      "下のボタンから、新しいパスワードを設定してください。",
+      "※このリンクの有効期限は24時間です。お心当たりがない場合は、このメールを破棄してください。",
+    ],
+    { label: "パスワードを再設定する", url },
+  );
+  await sendEmail({ to: email, subject: "【リペアコール】パスワードの再設定", html, text });
+}

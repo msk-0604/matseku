@@ -1,4 +1,5 @@
 import { formatDateLong } from "./date";
+import { stripHonorific } from "./text";
 
 export const DEFAULT_REMINDER_TEMPLATE =
   "{名前}さま、前回のご来店から{経過日数}日が経ちました。そろそろリペアの時期です。\nご都合のよい日時をお選びください。";
@@ -10,7 +11,7 @@ export function renderTemplate(
   v: { name: string; salonName: string; visitedAt: string; days: number },
 ): string {
   return (template?.trim() || DEFAULT_REMINDER_TEMPLATE)
-    .replaceAll("{名前}", v.name)
+    .replaceAll("{名前}", stripHonorific(v.name))
     .replaceAll("{サロン名}", v.salonName)
     .replaceAll("{前回来店日}", formatDateLong(v.visitedAt))
     .replaceAll("{経過日数}", String(v.days))

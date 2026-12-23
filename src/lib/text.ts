@@ -7,6 +7,16 @@ export function toHiragana(input: string): string {
     .trim();
 }
 
+/**
+ * 名前の末尾の敬称（さん・様・さま）を取り除く。
+ * 画面や案内文で「〇〇さま」と付けるので、「テストさん」と登録されると「テストさんさま」になるのを防ぐ
+ */
+export function stripHonorific(name: string): string {
+  const s = name.trim();
+  const stripped = s.replace(/[\s　]*(さん|様|さま|サン|サマ)$/u, "");
+  return stripped === "" ? s : stripped;
+}
+
 /** 電話番号を数字だけにする（全角数字も可） */
 export function digitsOnly(input: string): string {
   return input.normalize("NFKC").replace(/\D/g, "");

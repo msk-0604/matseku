@@ -48,3 +48,18 @@ describe("日付（日本時間）", () => {
     expect(jstToIso("2026-12-18", "10:00")).toBe("2026-12-18T01:00:00.000Z");
   });
 });
+
+describe("名前の敬称", async () => {
+  const { stripHonorific } = await import("@/lib/text");
+  const { renderTemplate } = await import("@/lib/reminder");
+  it("末尾の さん・様・さま を取り除く", () => {
+    expect(stripHonorific("テストさん")).toBe("テスト");
+    expect(stripHonorific("山田 花子 様")).toBe("山田 花子");
+    expect(stripHonorific("山田花子さま")).toBe("山田花子");
+    expect(stripHonorific("山田 花子")).toBe("山田 花子");
+    expect(stripHonorific("さん")).toBe("さん"); // 空になるなら元のまま
+  });
+  it("案内文が「さんさま」にならない", () => {
+    expect(renderTemplate("{名前}さま", { name: "テストさん", salonName: "", visitedAt: "2026-01-01", days: 1 })).toBe("テストさま");
+  });
+});

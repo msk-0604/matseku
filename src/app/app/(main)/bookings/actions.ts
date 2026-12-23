@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireSalon } from "@/lib/auth";
 import { jstTime, jstToIso, todayJst } from "@/lib/date";
-import { toHiragana } from "@/lib/text";
+import { stripHonorific, toHiragana } from "@/lib/text";
 import { isOverlapError } from "@/lib/schedule";
 
 export async function cancelBooking(bookingId: string) {
@@ -121,8 +121,10 @@ export async function saveBooking(bookingId: string | null, _prev: BookingFormSt
   let customerId = String(fd.get("customer_id") ?? "");
   if (customerId && !uuid.safeParse(customerId).success) return { error: "不正なリクエストです" };
   if (!customerId) {
-    const name = String(fd.get("new_name") ?? "").trim();
-    const kana = toHiragana(String(fd.get("new_kana") ?? ""));
+    const rawName = String(fd.get("new_name") ?? "").trim();
+    const name = stripHonorific(rawName);
+    const rawKana = toHiragana(String(fd.get("new_kana") ?? ""));
+    const kana = rawName !== name ? stripHonorific(rawKana) : rawKana;
     if (!name) return { error: "お客さまを選ぶか、新しいお客さまの名前を入力してください" };
     if (!/^[\u3041-\u3096\u30fc\s]+$/.test(kana)) return { error: "ふりがなは ひらがな で入力してください" };
     const { data, error } = await supabase.from("customers").insert({ name: name.slice(0, 100), name_kana: kana.slice(0, 100) }).select("id").single();

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getBaseUrl } from "@/lib/url";
 import { audit, clientIp } from "@/lib/audit";
 import { TOO_MANY, hashKey, rateLimit } from "@/lib/rate-limit";
+import { sendPasswordResetEmail } from "@/lib/onboarding";
 
 export type LoginState = { error?: string; email?: string };
 
@@ -55,9 +56,13 @@ export async function requestPasswordReset(_prev: ForgotState, formData: FormDat
   const email = String(formData.get("email") ?? "").trim();
   if (!email) return { error: "メールアドレスを入力してください" };
   if (!(await rateLimit(`forgot:ip:${await clientIp()}`, 5, 3600))) return { error: TOO_MANY };
-  const supabase = await createClient();
+  if (!(await rateLimit(`forgot:email:${hashKey(email.toLowerCase())}`, 3, 3600))) return { sent: true };
   const base = await getBaseUrl();
-  // 登録の有無は画面に出さない
-  await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${base}/auth/confirm?next=/app/set-password` });
+  // 登録の有無は画面に出さない（失敗しても同じ表示）
+  try {
+    await sendPasswordResetEmail(email, base);
+  } catch {
+    // 送信の失敗はメール送信側で記録される
+  }
   return { sent: true };
 }

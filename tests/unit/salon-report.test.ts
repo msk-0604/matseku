@@ -65,3 +65,30 @@ describe("欠けたデータ", () => {
     expect(r.reminderBookings).toBe(0);
   });
 });
+
+describe("月次レポート：予約時点の金額と来店売上を分ける", async () => {
+  const { YEARLY_FEE_PER_MONTH, monthlyFeeFor } = await import("@/lib/salon-report");
+  const allVisits = [v("D", "2026-11-20", 7000, "bk2"), v("E", "2026-11-25", 6000, "bk4")];
+  const bookings = [
+    { id: "bk2", source: "reminder", status: "completed", created_at: "2026-11-15T00:00:00Z", customer_id: "D", menu_price: 8800 },
+    { id: "bk3", source: "reminder", status: "canceled", created_at: "2026-11-16T00:00:00Z", customer_id: "F", menu_price: 6600 },
+    { id: "bk4", source: "reminder", status: "completed", created_at: "2026-11-18T00:00:00Z", customer_id: "E", menu_price: 6600 },
+    { id: "bk5", source: "reminder", status: "confirmed", created_at: "2026-11-28T00:00:00Z", customer_id: "D", menu_price: 6600 },
+  ];
+  const r = computeMonthlyReport({ month: "2026-11", today: "2026-12-20", allVisits, bookings, reminders: [], fee: 7480 });
+  it("予約時点の金額は取り消しを除いたメニュー料金の合計、来店売上は来店記録の金額", () => {
+    expect(r.reminderBookingSales).toBe(8800 + 6600 + 6600);
+    expect(r.reminderSales).toBe(7000 + 6000);
+  });
+  it("人数は重複なしで数える", () => {
+    expect(r.reminderBookings).toBe(3);
+    expect(r.reminderBookingCustomers).toBe(2); // D, E
+    expect(r.reminderVisitCustomers).toBe(2);
+  });
+  it("倍率は来店売上 ÷ 利用料金。年額プランは12で割る", () => {
+    expect(r.roiMultiple).toBe(Math.round((13000 / 7480) * 10) / 10);
+    expect(monthlyFeeFor("yearly")).toBe(YEARLY_FEE_PER_MONTH);
+    expect(YEARLY_FEE_PER_MONTH).toBe(6233);
+    expect(monthlyFeeFor("monthly")).toBe(7480);
+  });
+});

@@ -2,10 +2,11 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireSalon } from "@/lib/auth";
+import { DEFAULT_BOOKING_REMINDER_TEMPLATE } from "@/lib/booking-reminder";
 import { ActionForm } from "@/components/action-form";
 import { PageLoading } from "@/components/loading";
 import { formatDateLong, jstDate } from "@/lib/date";
-import { openBillingPortal, saveSalonSettings, startUpgradeCheckout } from "./actions";
+import { openBillingPortal, saveBookingReminder, saveSalonSettings, startUpgradeCheckout } from "./actions";
 import { TemplateForm } from "./template-form";
 
 export const metadata: Metadata = { title: "設定" };
@@ -105,6 +106,10 @@ async function Settings() {
         </ActionForm>
       </section>
 
+      <Suspense>
+        <BookingReminderSettings />
+      </Suspense>
+
       <section className="card">
         <h2 className="mb-1 font-bold">リペア案内の文面</h2>
         <p className="mb-3 text-sm text-neutral-600">毎朝10時ごろ、リペア時期のお客さまにLINEで届きます。</p>
@@ -159,5 +164,47 @@ async function Settings() {
         <Link href="/legal/privacy">プライバシーポリシー</Link>
       </nav>
     </div>
+  );
+}
+
+/** 予約の前日リマインド（新しい列はここだけで読む。DBの更新前でも、ほかの設定画面は動くように） */
+async function BookingReminderSettings() {
+  const { supabase, salon } = await requireSalon();
+  const { data, error } = await supabase
+    .from("salons")
+    .select("booking_reminder_enabled, booking_reminder_hour, booking_reminder_template")
+    .eq("id", salon.id)
+    .maybeSingle<{ booking_reminder_enabled: boolean; booking_reminder_hour: number; booking_reminder_template: string | null }>();
+  return (
+    <section className="card">
+      <h2 className="mb-1 font-bold">予約の前日リマインド（LINE）</h2>
+      {error || !data ? (
+        <p className="text-sm text-neutral-500">準備中です（もうしばらくお待ちください）。</p>
+      ) : (
+        <ActionForm action={saveBookingReminder} submitLabel="保存する">
+          <p className="text-sm text-neutral-600">
+            予約の前日に、お客さまのLINEへ日時とメニューをお知らせします。変更・キャンセルは送る直前の予約内容が反映されます。
+          </p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="booking_reminder_enabled" defaultChecked={data.booking_reminder_enabled} className="size-5" />
+            前日リマインドを送る
+          </label>
+          <div>
+            <label htmlFor="booking_reminder_hour" className="label">送る時刻（予約の前日）</label>
+            <select id="booking_reminder_hour" name="booking_reminder_hour" defaultValue={data.booking_reminder_hour} className="input w-32">
+              {Array.from({ length: 10 }, (_, i) => i + 10).map((h) => <option key={h} value={h}>{h}時ごろ</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="booking_reminder_template" className="label">文面（空欄なら標準の文面）</label>
+            <textarea id="booking_reminder_template" name="booking_reminder_template" rows={4} maxLength={300} defaultValue={data.booking_reminder_template ?? ""} placeholder={DEFAULT_BOOKING_REMINDER_TEMPLATE} className="input text-sm" />
+            <p className="mt-1 text-xs text-neutral-500">使える差し込み：{"{名前}"}（さまは自動で付けません）・{"{日時}"}・{"{メニュー}"}・{"{サロン名}"}。最後に、予約の確認・変更のリンクが自動で付きます。</p>
+          </div>
+          <p className="rounded bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">
+            1件の予約につき、LINEの送信数を1通使います。リペア案内を優先するため、月の残りが少なくなる（上限の15%・最低10通）とリマインドは止まります。配信停止・ブロック中・LINE未連携のお客さまには送りません。
+          </p>
+        </ActionForm>
+      )}
+    </section>
   );
 }

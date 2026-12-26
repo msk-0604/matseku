@@ -1,0 +1,30 @@
+# 1時間ごとの自動処理（予約の前日リマインド）
+# Vercel の無料プランは自動処理を1日1回しか動かせないため、GitHub Actions から呼び出す。
+# 必要な設定（GitHub → リポジトリの Settings → Secrets and variables → Actions）：
+#   Secrets：CRON_SECRET（Vercel と同じ値）
+#   Variables：APP_URL（例：https://matseku.vercel.app）
+# どちらかが未設定なら、何もせずに終わる。
+name: hourly-cron
+
+on:
+  schedule:
+    - cron: "5 1-11 * * *" # 日本時間 10:05〜20:05（毎時5分）
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  booking-reminders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 前日リマインドを送る
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "CRON_SECRET または APP_URL が未設定のため、スキップします"
+            exit 0
+          fi
+          curl -fsS --max-time 300 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/booking-reminders"

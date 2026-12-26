@@ -12,3 +12,14 @@ export function pushBudget(input: { limit: number; ourCount: number; lineUsed: n
   const remaining = Math.max(0, cap - used);
   return { used, cap, remaining, nearLimit: cap > 0 && used >= Math.floor(cap * 0.8) };
 }
+
+/**
+ * 優先度の低い配信（前日リマインド・休眠のお客さまへの案内など）を送ってよいか。
+ * リペア案内のために、上限の15%（最低10通）は残しておく。
+ */
+export function reserveForRepair(cap: number): number {
+  return Math.max(10, Math.floor(cap * 0.15));
+}
+export function lowPriorityAllowed(budget: { remaining: number; cap: number }): boolean {
+  return budget.remaining > reserveForRepair(budget.cap);
+}

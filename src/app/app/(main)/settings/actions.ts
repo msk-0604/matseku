@@ -96,6 +96,24 @@ export async function saveLineSettings(_prev: SettingsState, fd: FormData): Prom
   return { ok: true, message: `「${bot.displayName}」と接続しました。次は「LINEの応答設定」に進んでください` };
 }
 
+/** 予約の前日リマインド（LINE）の設定 */
+export async function saveBookingReminder(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
+  const { supabase, salon, userId } = await requireSalon();
+  const enabled = fd.get("booking_reminder_enabled") === "on";
+  const hour = Number(fd.get("booking_reminder_hour"));
+  const template = String(fd.get("booking_reminder_template") ?? "").trim();
+  if (!Number.isInteger(hour) || hour < 10 || hour > 19) return { error: "送る時刻は10時〜19時から選んでください" };
+  if (template.length > 300) return { error: "文面は300文字以内にしてください" };
+  const { error } = await supabase
+    .from("salons")
+    .update({ booking_reminder_enabled: enabled, booking_reminder_hour: hour, booking_reminder_template: template || null })
+    .eq("id", salon.id);
+  if (error) return { error: `保存できませんでした（${error.message}）` };
+  await audit({ salonId: salon.id, actorUserId: userId, action: "booking_reminder_settings_updated", detail: { enabled, hour } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? `保存しました。予約の前日${hour}時ごろにLINEでお知らせします` : "保存しました（前日リマインドは送りません）" };
+}
+
 /** Webhook の送り先をリペアコールに登録し直して、LINE からの確認を試す */
 export async function repairWebhook(): Promise<SettingsState> {
   const { salon, userId } = await requireSalon();

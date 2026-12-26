@@ -25,3 +25,13 @@ describe("優先度の低い配信は、リペア案内の分を残す", () => {
     expect(lowPriorityAllowed({ remaining: 28, cap: 190 })).toBe(false);
   });
 });
+
+describe("来なくなったお客さまへの文面", async () => {
+  const { renderLapsedText } = await import("@/lib/lapsed-text");
+  it("差し込みと敬称", () => {
+    const t = renderLapsedText(null, { name: "山田さん", salonName: "S", days: 62 });
+    expect(t).toContain("山田さま");
+    expect(t).toContain("62日");
+    expect(renderLapsedText("{サロン名}の{名前}さま", { name: "山田", salonName: "S", days: 1 })).toBe("Sの山田さま");
+  });
+});

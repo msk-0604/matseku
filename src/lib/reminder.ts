@@ -19,10 +19,10 @@ export function renderTemplate(
 }
 
 /** リペア案内の Flex Message */
-export function reminderFlex(v: { salonName: string; text: string; visitedAt: string; bookUrl: string }) {
+export function reminderFlex(v: { salonName: string; text: string; visitedAt: string; bookUrl: string; altText?: string }) {
   return {
     type: "flex",
-    altText: `${v.salonName}よりリペア時期のお知らせ`,
+    altText: v.altText ?? `${v.salonName}よりリペア時期のお知らせ`,
     contents: {
       type: "bubble",
       body: {

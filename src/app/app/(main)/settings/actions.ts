@@ -114,6 +114,32 @@ export async function saveBookingReminder(_prev: SettingsState, fd: FormData): P
   return { ok: true, message: enabled ? `保存しました。予約の前日${hour}時ごろにLINEでお知らせします` : "保存しました（前日リマインドは送りません）" };
 }
 
+/** 来なくなったお客さまへの自動配信の設定 */
+export async function saveLapsedMessage(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
+  const { supabase, salon, userId } = await requireSalon();
+  const enabled = fd.get("lapsed_message_enabled") === "on";
+  const steps = [...new Set(
+    String(fd.get("lapsed_message_steps") ?? "")
+      .normalize("NFKC")
+      .split(/[,、\s]+/)
+      .filter(Boolean)
+      .map(Number),
+  )].sort((a, b) => a - b);
+  if (steps.length < 1 || steps.length > 3 || steps.some((d) => !Number.isInteger(d) || d < 30 || d > 365)) {
+    return { error: "日数は30〜365の数字を、3つまで「,」で区切って入れてください（例：45,60,90）" };
+  }
+  const template = String(fd.get("lapsed_message_template") ?? "").trim();
+  if (template.length > 300) return { error: "文面は300文字以内にしてください" };
+  const { error } = await supabase
+    .from("salons")
+    .update({ lapsed_message_enabled: enabled, lapsed_message_steps: steps, lapsed_message_template: template || null })
+    .eq("id", salon.id);
+  if (error) return { error: `保存できませんでした（${error.message}）` };
+  await audit({ salonId: salon.id, actorUserId: userId, action: "lapsed_message_settings_updated", detail: { enabled, steps } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? `保存しました。最終来店から ${steps.join("日・")}日 で、朝10時ごろに案内します` : "保存しました（自動配信はしません）" };
+}
+
 /** Webhook の送り先をリペアコールに登録し直して、LINE からの確認を試す */
 export async function repairWebhook(): Promise<SettingsState> {
   const { salon, userId } = await requireSalon();

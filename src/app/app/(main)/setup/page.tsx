@@ -77,6 +77,9 @@ async function Wizard() {
         <LineConnectGuide salon={salon} />
         <h3 className="mt-6 mb-2 font-bold">{st.lineResponse ? "✓ " : ""}2-2. LINEの応答設定（いちばん大事）</h3>
         <LineResponseGuide salon={salon} />
+        {st.line && (
+          <Link href="/app/settings/line" className="btn-secondary mt-4 w-full text-sm">うまくいかないときは：接続の状態をチェックする</Link>
+        )}
       </Step>
 
       <Step n={3} title="施術メニュー・営業時間" done={st.steps[2]} open={st.steps[1] && !st.steps[2]}>

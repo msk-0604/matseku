@@ -24,6 +24,20 @@ export function LineConnectGuide({ salon }: { salon: Salon }) {
   const connected = Boolean(salon.line_connected_at);
   return (
     <div className="space-y-5 text-sm leading-relaxed">
+      {!connected && (
+        <details className="rounded-lg border border-neutral-200 p-3">
+          <summary className="cursor-pointer font-bold">LINE公式アカウントをまだ持っていない場合（5分・無料）</summary>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+            <li>
+              <a href="https://entry.line.biz/start/jp/" target="_blank" rel="noreferrer" className="text-brand-600 underline">LINE公式アカウントの作成ページ</a> を開き、
+              「LINE公式アカウントをはじめる」→ <b>ご自身のLINEでログイン</b>します。
+            </li>
+            <li>アカウント名に<b>サロン名</b>、業種に「美容・ヘルスケア → まつげ」などを選んで作成します。</li>
+            <li>無料プラン（コミュニケーションプラン・月200通まで）のままで大丈夫です。リペアコールは月190通までに抑えて送ります。</li>
+            <li>作成できたら、下の ① に進んでください。</li>
+          </ol>
+        </details>
+      )}
       <div className="space-y-2">
         <h3 className="font-bold">① チャネルシークレットをコピー</h3>
         <p>

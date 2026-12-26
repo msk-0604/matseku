@@ -9,6 +9,7 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { getBotInfo, setWebhookEndpoint, testWebhook } from "@/lib/line";
 import { randomInt } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { explainWebhookTest } from "@/lib/line-diagnosis";
 import { getBaseUrl, webhookUrl } from "@/lib/url";
 import { priceIdFor, stripe } from "@/lib/stripe";
 
@@ -93,6 +94,32 @@ export async function saveLineSettings(_prev: SettingsState, fd: FormData): Prom
     };
   }
   return { ok: true, message: `「${bot.displayName}」と接続しました。次は「LINEの応答設定」に進んでください` };
+}
+
+/** Webhook の送り先をリペアコールに登録し直して、LINE からの確認を試す */
+export async function repairWebhook(): Promise<SettingsState> {
+  const { salon, userId } = await requireSalon();
+  const admin = createAdminClient();
+  const { data: cred } = await admin.from("salons").select("line_access_token").eq("id", salon.id).single();
+  if (!cred?.line_access_token) return { error: "先にLINE公式アカウントを接続してください" };
+  let token: string;
+  try {
+    token = decrypt(cred.line_access_token);
+  } catch {
+    return { error: "保存されたトークンを読み取れませんでした。トークンを貼り付け直してください" };
+  }
+  const base = await getBaseUrl();
+  if (base.startsWith("http://")) return { error: "ローカル環境では Webhook を登録できません" };
+  const endpoint = webhookUrl(base, salon.id);
+  if (!(await setWebhookEndpoint(token, endpoint))) return { error: "Webhook を登録できませんでした。トークンが有効か確認してください" };
+  const test = await testWebhook(token, endpoint);
+  await audit({ salonId: salon.id, actorUserId: userId, action: "line_webhook_repaired" });
+  revalidatePath("/app/settings/line");
+  if (!test.success) {
+    const e = explainWebhookTest(test);
+    return { error: `登録しましたが、確認に失敗しました。${e.detail}。${e.fix}` };
+  }
+  return { ok: true, message: "Webhook を登録し直しました。LINE からの確認にも成功しました" };
 }
 
 function newTestCode(): string {

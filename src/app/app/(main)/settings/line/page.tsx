@@ -4,32 +4,28 @@ import Link from "next/link";
 import { requireSalon } from "@/lib/auth";
 import { LineConnectGuide, LineResponseGuide } from "@/components/line-guide";
 import { PageLoading } from "@/components/loading";
+import { LineStatus } from "@/components/line-status";
 
 export const metadata: Metadata = { title: "LINE接続" };
 
-export default function LineSettingsPage() {
+export default function LineSettingsPage({ searchParams }: PageProps<"/app/settings/line">) {
   return (
     <>
       <Link href="/app/settings" className="text-sm text-neutral-500">← 設定</Link>
       <h1 className="mt-2 mb-4 text-xl font-bold">LINE公式アカウントの接続</h1>
       <Suspense fallback={<PageLoading />}>
-        <LineSettings />
+        <LineSettings searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function LineSettings() {
+async function LineSettings({ searchParams }: { searchParams: PageProps<"/app/settings/line">["searchParams"] }) {
   const { salon } = await requireSalon();
+  const n = Number((await searchParams).n ?? 0) || 0;
   return (
     <div className="space-y-4">
-      {salon.line_connected_at && (
-        <div className="rounded-xl border border-green-300 bg-green-50 p-4 text-sm">
-          <b className="text-green-800">接続済み：{salon.line_bot_name}</b>
-          {salon.line_basic_id && <span className="ml-2 text-green-700">{salon.line_basic_id}</span>}
-          <div className="mt-1 text-green-800">応答設定の確認：{salon.line_webhook_verified_at ? "OK" : <span className="text-amber-800">まだです（下の手順へ）</span>}</div>
-        </div>
-      )}
+      <LineStatus salon={salon} recheckHref={`/app/settings/line?n=${n + 1}`} />
       <section className="card">
         <h2 className="mb-3 font-bold">1. トークンとシークレットを貼り付ける</h2>
         <LineConnectGuide salon={salon} />

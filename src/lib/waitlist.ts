@@ -13,11 +13,66 @@ type Admin = ReturnType<typeof createAdminClient>;
 export const TIME_PREF_LABEL = { any: "いつでも", morning: "午前（〜12時）", afternoon: "午後（12〜17時）", evening: "夕方以降（17時〜）" } as const;
 export type TimePref = keyof typeof TIME_PREF_LABEL;
 
+const SEND_FROM_HOUR = 10;
+const SEND_UNTIL_HOUR = 20;
+const inSendingHours = () => {
+  const h = (new Date().getUTCHours() + 9) % 24;
+  return h >= SEND_FROM_HOUR && h < SEND_UNTIL_HOUR;
+};
+
 /**
- * 予約のキャンセル・変更で空いた時間を、キャンセル待ちのお客さまに LINE で案内する（先着順・最大3人）。
+ * 予約のキャンセル・変更で空いた時間を記録し、10〜20時ならすぐ、夜間なら次の1時間ごとの処理で案内する。
  * 失敗しても呼び出し元（キャンセル処理）は止めない。DB の更新前なら何もしない。
  */
 export async function notifyWaitlist(admin: Admin, salonId: string, freedFrom: string, freedTo: string): Promise<number> {
+  try {
+    const { data: s } = await admin.from("salons").select("waitlist_enabled").eq("id", salonId).maybeSingle();
+    if (!s?.waitlist_enabled) return 0;
+    const { data: opening, error } = await admin
+      .from("waitlist_openings")
+      .insert({ salon_id: salonId, starts_at: freedFrom, ends_at: freedTo })
+      .select("id")
+      .single();
+    if (error || !opening) return 0;
+    if (!inSendingHours()) return 0;
+    return await processOpening(admin, { id: opening.id as string, salon_id: salonId, starts_at: freedFrom, ends_at: freedTo });
+  } catch (e) {
+    console.error("[notifyWaitlist]", e);
+    return 0;
+  }
+}
+
+/** まだ案内していない空き（24時間以内に記録したもの）を案内する。1時間ごとの処理から呼ぶ */
+export async function processPendingOpenings(admin: Admin): Promise<{ openings: number; sent: number } | { skipped: string }> {
+  if (!inSendingHours()) return { skipped: "送信時間外" };
+  const { data, error } = await admin
+    .from("waitlist_openings")
+    .select("id, salon_id, starts_at, ends_at")
+    .is("processed_at", null)
+    .gt("created_at", new Date(Date.now() - 24 * 3600_000).toISOString())
+    .order("created_at")
+    .limit(100);
+  if (error) return { skipped: error.message };
+  let sent = 0;
+  for (const o of data ?? []) sent += await processOpening(admin, o as Opening);
+  return { openings: data?.length ?? 0, sent };
+}
+
+type Opening = { id: string; salon_id: string; starts_at: string; ends_at: string };
+
+async function processOpening(admin: Admin, o: Opening): Promise<number> {
+  // 先に「処理済み」にする（同時に2回呼ばれても、案内するのは片方だけ）
+  const { data: claimed } = await admin
+    .from("waitlist_openings")
+    .update({ processed_at: new Date().toISOString() })
+    .eq("id", o.id)
+    .is("processed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (!claimed) return 0;
+  const salonId = o.salon_id;
+  const freedFrom = o.starts_at;
+  const freedTo = o.ends_at;
   try {
     // 実際に予約できる空き枠があるときだけ（枠のない直接予約の取り消しなどは案内しない）
     const { data: slot } = await admin
@@ -79,7 +134,7 @@ export async function notifyWaitlist(admin: Admin, salonId: string, freedFrom: s
     }
     return sent;
   } catch (e) {
-    console.error("[notifyWaitlist]", e);
+    console.error("[processOpening]", e);
     return 0;
   }
 }

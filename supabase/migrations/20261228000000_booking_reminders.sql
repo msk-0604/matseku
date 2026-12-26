@@ -71,9 +71,12 @@ as $$
     and not c.notify_opt_out
     and c.notify_consent_at is not null
     and c.archived_at is null
+    -- 送った記録があれば送らない。ただし「送信中」のまま30分以上たったもの（処理の途中で止まった）は、
+    -- 同じ再送キーで送り直す（LINE 側で二重送信にならない。再送キーの有効期限24時間より前に限る）
     and not exists (
       select 1 from public.booking_reminders r
       where r.booking_id = b.id and r.starts_at = b.starts_at
+        and not (r.status = 'pending' and r.created_at < p_now - interval '30 minutes' and r.created_at > p_now - interval '23 hours')
     )
   order by b.salon_id, b.starts_at
 $$;

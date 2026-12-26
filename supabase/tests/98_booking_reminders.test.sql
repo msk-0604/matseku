@@ -54,6 +54,21 @@ begin
   exception when unique_violation then null;
   end;
 
+  -- 予約があるお客さまは、前日リマインドの対象だが、リペア案内の対象には入らない
+  insert into public.visits (salon_id, customer_id, visited_at)
+    values (salon, '98000000-0000-0000-0000-000000000001', (now() at time zone 'Asia/Tokyo')::date - 40);
+  assert not exists (select 1 from public.due_reminders((now() at time zone 'Asia/Tokyo')::date) where customer_id = '98000000-0000-0000-0000-000000000001'),
+    '予約があるお客さまにリペア案内を送ってはいけない';
+
+  -- 送信中のまま30分以上止まった記録は送り直しの対象。30分未満・送信済みは対象外
+  insert into public.booking_reminders (salon_id, booking_id, customer_id, starts_at, status, created_at)
+    select salon, b.id, b.customer_id, b.starts_at, 'pending', at1830 - interval '10 minutes' from public.bookings b where b.customer_id = '98000000-0000-0000-0000-000000000001';
+  assert not exists (select 1 from public.due_booking_reminders(at1830) where customer_name = '対象'), '送信中（30分未満）は送らない';
+  update public.booking_reminders set created_at = at1830 - interval '40 minutes' where customer_id = '98000000-0000-0000-0000-000000000001';
+  assert exists (select 1 from public.due_booking_reminders(at1830) where customer_name = '対象'), '止まった送信中は送り直す';
+  update public.booking_reminders set status = 'sent' where customer_id = '98000000-0000-0000-0000-000000000001';
+  assert not exists (select 1 from public.due_booking_reminders(at1830) where customer_name = '対象'), '送信済みは送らない';
+
   -- 契約が止まった店舗には送らない
   update public.salons set subscription_status = 'canceled' where id = salon;
   assert not exists (select 1 from public.due_booking_reminders(at1830) where salon_id = salon), '契約停止中の店舗には送らない';

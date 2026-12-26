@@ -55,6 +55,11 @@ do $$
 declare n int;
 begin
   assert not exists (select 1 from public.waitlist_entries where salon_id = '10000000-0000-0000-0000-00000000000a'), '他店のキャンセル待ちは見えない';
+  begin
+    insert into public.waitlist_openings (salon_id, starts_at, ends_at) values ('10000000-0000-0000-0000-00000000000b', now(), now());
+    raise exception 'サロンのユーザーが空きの記録を書き込めてしまった';
+  exception when insufficient_privilege then null;
+  end;
   update public.waitlist_entries set status = 'canceled' where salon_id = '10000000-0000-0000-0000-00000000000a';
   get diagnostics n = row_count;
   assert n = 0, '他店のキャンセル待ちを変更できてしまった';

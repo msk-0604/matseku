@@ -1,4 +1,4 @@
-# 1時間ごとの自動処理（予約の前日リマインド）
+# 1時間ごとの自動処理（予約の前日リマインド・夜間に空いた時間のキャンセル待ち案内）
 # Vercel の無料プランは自動処理を1日1回しか動かせないため、GitHub Actions から呼び出す。
 # 必要な設定（GitHub → リポジトリの Settings → Secrets and variables → Actions）：
 #   Secrets：CRON_SECRET（Vercel と同じ値）
@@ -8,7 +8,7 @@ name: hourly-cron
 
 on:
   schedule:
-    - cron: "5 1-11 * * *" # 日本時間 10:05〜20:05（毎時5分）
+    - cron: "5 1-10 * * *" # UTC。日本時間 10:05〜19:05（毎時5分）
   workflow_dispatch:
 
 permissions: {}

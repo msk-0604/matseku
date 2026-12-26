@@ -7,6 +7,7 @@ import { getMessageQuota, pushMessage } from "@/lib/line";
 import { lowPriorityAllowed, pushBudget } from "@/lib/push-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
+import { processPendingOpenings } from "@/lib/waitlist";
 
 /*
  * 予約の前日リマインド（LINE）。1時間ごとに呼ぶ（GitHub Actions）。店舗ごとの送信時刻を過ぎた分を送る。
@@ -81,12 +82,17 @@ export async function GET(request: NextRequest) {
         .upsert({ salon_id: salonId, booking_id: d.booking_id, customer_id: d.customer_id, starts_at: d.starts_at, status: "pending" }, { onConflict: "booking_id,starts_at", ignoreDuplicates: true })
         .select("id")
         .maybeSingle();
-      if (!rec) continue;
+      // すでに記録がある＝途中で止まった「送信中」の送り直し（同じ再送キーを使う）
+      const { data: stale } = rec
+        ? { data: null }
+        : await admin.from("booking_reminders").select("id").eq("booking_id", d.booking_id).eq("starts_at", d.starts_at).eq("status", "pending").maybeSingle();
+      const recId = (rec?.id ?? stale?.id) as string | undefined;
+      if (!recId) continue;
 
       // 送る直前にもう一度、予約が有効で日時が変わっていないか確かめる
       const { data: latest } = await admin.from("bookings").select("status, starts_at").eq("id", d.booking_id).maybeSingle();
       if (!latest || latest.status !== "confirmed" || new Date(latest.starts_at as string).getTime() !== new Date(d.starts_at).getTime()) {
-        await admin.from("booking_reminders").update({ status: "skipped", last_error: "送る前に予約が変更・キャンセルされました", updated_at: new Date().toISOString() }).eq("id", rec.id);
+        await admin.from("booking_reminders").update({ status: "skipped", last_error: "送る前に予約が変更・キャンセルされました", updated_at: new Date().toISOString() }).eq("id", recId);
         continue;
       }
 
@@ -98,26 +104,28 @@ export async function GET(request: NextRequest) {
         menu: d.menu_name,
         changeUrl: bookingUrl(base, { salonId, customerId: d.customer_id, days: 3 }),
       });
-      let res = await pushMessage(token, d.line_user_id, [{ type: "text", text }], rec.id as string);
+      let res = await pushMessage(token, d.line_user_id, [{ type: "text", text }], recId);
       if (!res.ok && (res.status === 0 || res.status >= 500 || res.status === 429)) {
         await new Promise((r) => setTimeout(r, 1500));
-        res = await pushMessage(token, d.line_user_id, [{ type: "text", text }], rec.id as string);
+        res = await pushMessage(token, d.line_user_id, [{ type: "text", text }], recId);
       }
       const now = new Date().toISOString();
       if (res.ok) {
-        await admin.from("booking_reminders").update({ status: "sent", sent_at: now, updated_at: now }).eq("id", rec.id);
+        await admin.from("booking_reminders").update({ status: "sent", sent_at: now, updated_at: now }).eq("id", recId);
         const { data: n } = await admin.rpc("increment_line_usage", { p_salon_id: salonId, p_month: month });
         ourCount = (n as number | null) ?? ourCount + 1;
         if (lineUsed != null) lineUsed++;
         result.sent++;
         await admin.from("events").insert({ salon_id: salonId, type: "booking_reminder_sent", props: {} });
       } else {
-        await admin.from("booking_reminders").update({ status: "failed", updated_at: now, last_error: `HTTP ${res.status} ${res.body}`.slice(0, 500) }).eq("id", rec.id);
+        await admin.from("booking_reminders").update({ status: "failed", updated_at: now, last_error: `HTTP ${res.status} ${res.body}`.slice(0, 500) }).eq("id", recId);
         result.failed++;
         await admin.from("events").insert({ salon_id: salonId, type: "booking_reminder_failed", props: { status: res.status } });
         if (res.status === 401 || res.status === 403 || (res.status === 429 && /monthly limit/i.test(res.body))) break;
       }
     }
   }
-  return NextResponse.json({ total: rows.length, summary });
+  // 夜間などに空いた時間の、キャンセル待ちへの案内
+  const waitlist = await processPendingOpenings(admin);
+  return NextResponse.json({ total: rows.length, summary, waitlist });
 }

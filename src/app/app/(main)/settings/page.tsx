@@ -286,7 +286,7 @@ async function WaitlistSettings() {
               <input type="checkbox" name="waitlist_enabled" defaultChecked={data.waitlist_enabled} className="size-5" />
               キャンセル待ちを受け付ける
             </label>
-            <p className="rounded bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">お知らせ1人につきLINEの送信数を1通使います。同じ空きを同じお客さまに2回送ることはありません。二重予約はDBで防いでいます。</p>
+            <p className="rounded bg-amber-50 p-2 text-xs leading-relaxed text-amber-900">お知らせ1人につきLINEの送信数を1通使います。同じ空きを同じお客さまに2回送ることはありません。夜（20時〜翌10時）に空いた分は、朝10時以降にお知らせします。同じ時間に2件の予約が入ることはありません。</p>
           </ActionForm>
           {entries && entries.length > 0 && (
             <div className="mt-4">
@@ -299,7 +299,7 @@ async function WaitlistSettings() {
                       <span className="ml-2 text-xs text-neutral-500">{md(e.date_from as string)}〜{md(e.date_to as string)}・{PREF_LABEL[e.time_pref as string]}{(e.notify_count as number) > 0 ? `・案内${e.notify_count}回` : ""}</span>
                     </span>
                     <form action={cancelWaitlistEntry.bind(null, e.id as string)}>
-                      <button className="text-xs text-neutral-500 underline">取り消す</button>
+                      <button className="shrink-0 whitespace-nowrap text-xs text-neutral-500 underline">取り消す</button>
                     </form>
                   </li>
                 ))}

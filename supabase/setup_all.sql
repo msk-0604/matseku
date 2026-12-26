@@ -2212,9 +2212,12 @@ as $$
     and not c.notify_opt_out
     and c.notify_consent_at is not null
     and c.archived_at is null
+    -- 送った記録があれば送らない。ただし「送信中」のまま30分以上たったもの（処理の途中で止まった）は、
+    -- 同じ再送キーで送り直す（LINE 側で二重送信にならない。再送キーの有効期限24時間より前に限る）
     and not exists (
       select 1 from public.booking_reminders r
       where r.booking_id = b.id and r.starts_at = b.starts_at
+        and not (r.status = 'pending' and r.created_at < p_now - interval '30 minutes' and r.created_at > p_now - interval '23 hours')
     )
   order by b.salon_id, b.starts_at
 $$;
@@ -2432,3 +2435,19 @@ as $$
 $$;
 revoke all on function public.waitlist_matches(uuid, timestamptz, integer) from public, anon, authenticated;
 grant execute on function public.waitlist_matches(uuid, timestamptz, integer) to service_role;
+
+-- 空いた時間の記録（キャンセル・変更で空いたとき）。夜間に空いた分は翌日10時以降に案内する
+create table if not exists public.waitlist_openings (
+  id           uuid primary key default gen_random_uuid(),
+  salon_id     uuid not null references public.salons (id) on delete cascade,
+  starts_at    timestamptz not null,
+  ends_at      timestamptz not null,
+  created_at   timestamptz not null default now(),
+  processed_at timestamptz
+);
+create index if not exists waitlist_openings_pending_idx on public.waitlist_openings (created_at) where processed_at is null;
+alter table public.waitlist_openings enable row level security;
+drop policy if exists "waitlist_openings_select_own" on public.waitlist_openings;
+create policy "waitlist_openings_select_own" on public.waitlist_openings
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+revoke insert, update, delete on public.waitlist_openings from anon, authenticated;

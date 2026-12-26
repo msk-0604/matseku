@@ -23,7 +23,9 @@
    - `ADMIN_REPORT_EMAIL`：日次レポートを受け取るメールアドレス
 6. Vercel で本番を Redeploy
 
-## 2. Stripe（テストモード）— 約30分
+## 2. Stripe — 詳しい手順と本番切り替えの残作業は `docs/stripe-live.md`
+
+### テストモード — 約30分
 有料プランの申し込みに必要です（ベータ版はカード不要なので、ベータ開始には必須ではありません）。
 
 1. https://dashboard.stripe.com でアカウントを作る（テストモードのまま）
@@ -63,11 +65,39 @@ DMの文面：`docs/beta-outreach.md`
 1. テスト用データを消すか決める（テストサロン「Lash Salon」は管理画面で「ベータ中 1店」に数えられます）
    - 消す場合は Claude に「テストデータを消すSQLを出して」と伝えてください
 2. `/admin/invites` で、ベータ用の招待コードを作る（無料30日・5店舗、メモ「ベータ1期」）
-3. Supabase を Pro に移す（月10ドル程度）：本物のお客さまのデータが入る前に、自動バックアップを有効にするため
+3. Supabase を Pro に移す（月25ドル程度）：本物のお客さまのデータが入る前に、自動バックアップを有効にするため
    - 組織「Stark Lab」の Billing でアップグレード、または プロジェクトを Pro の組織（msk-0604の組織）へ移す（Project Settings → General → Transfer project）
 </details>
 
-- [ ] Supabase を Pro に移す（月10ドル程度・本物のお客さまのデータが入る前に、自動バックアップのため）
+- [ ] Supabase を Pro に移す（月25ドル程度・本物のお客さまのデータが入る前に、自動バックアップのため）
+
+## 4-2. 追加機能を本番に入れる（あなたの承認後）— 約15分
+1. Supabase のバックアップを確認（`docs/operations.md` §5）
+2. SQL Editor で、次の3つをこの順に実行（追加だけ・既存データは変わりません）
+   - `supabase/migrations/20261228000000_booking_reminders.sql`
+   - `supabase/migrations/20261229000000_lapsed_messages.sql`
+   - `supabase/migrations/20261230000000_waitlist.sql`
+3. Claude が main にマージ → Vercel が自動で反映
+4. GitHub → リポジトリ → Settings → Secrets and variables → Actions
+   - Secrets に `CRON_SECRET`（Vercel と同じ値）
+   - Variables に `APP_URL` = `https://matseku.vercel.app`
+5. GitHub → Actions → `hourly-cron` → Run workflow で手動実行し、緑のチェックになること
+
+## 4-3. 本番での通し確認（約20分・スマホで）
+Claude の作業環境からは本番のサーバーに届かないため、ここはあなたのスマホで確認します。
+
+| # | 操作 | 期待すること |
+| --- | --- | --- |
+| 1 | `/admin/invites` でテスト用の招待コードを1つ作る（1店舗・メモ「動作確認」） | コードが出る |
+| 2 | 別のメールアドレスで `/beta?invite=（そのコード）` から申し込む | 「メールを送りました」と出る |
+| 3 | 届いたメールのボタン → パスワードを決める | ログインして初期設定の画面になる |
+| 4 | 初期設定：サロン名 → LINE接続（テスト用の公式アカウント）→ 確認コードを送る | 「接続OK」「Webhook OK」 |
+| 5 | 設定 → LINE公式アカウント | 状態チェックがすべて緑 |
+| 6 | 顧客を1人登録 → 来店記録を保存 → QR を自分のLINEで読み取って送信 | LINE に「連携しました」と返事が来る |
+| 7 | トークで「予約」と送る → 予約ページで予約 | ページに「ご予約が完了しました」 |
+| 8 | トークで「配信停止」→「配信再開」 | それぞれ返事が来る |
+| 9 | ホーム画面に追加（iPhone：共有 → ホーム画面に追加） | アイコンから開ける・ログインしたまま |
+| 10 | 終わったら `/admin` でテスト店舗を確認し、不要なら削除（Claude に SQL を頼む） | |
 
 ## 5. ベータの店舗を集める
 - インスタの DM（1日20件まで、50件ごとに返事の数を見て文面を直す）

@@ -98,3 +98,19 @@ as $$
 $$;
 revoke all on function public.waitlist_matches(uuid, timestamptz, integer) from public, anon, authenticated;
 grant execute on function public.waitlist_matches(uuid, timestamptz, integer) to service_role;
+
+-- 空いた時間の記録（キャンセル・変更で空いたとき）。夜間に空いた分は翌日10時以降に案内する
+create table if not exists public.waitlist_openings (
+  id           uuid primary key default gen_random_uuid(),
+  salon_id     uuid not null references public.salons (id) on delete cascade,
+  starts_at    timestamptz not null,
+  ends_at      timestamptz not null,
+  created_at   timestamptz not null default now(),
+  processed_at timestamptz
+);
+create index if not exists waitlist_openings_pending_idx on public.waitlist_openings (created_at) where processed_at is null;
+alter table public.waitlist_openings enable row level security;
+drop policy if exists "waitlist_openings_select_own" on public.waitlist_openings;
+create policy "waitlist_openings_select_own" on public.waitlist_openings
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+revoke insert, update, delete on public.waitlist_openings from anon, authenticated;

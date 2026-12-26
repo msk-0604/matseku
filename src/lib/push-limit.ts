@@ -23,3 +23,8 @@ export function reserveForRepair(cap: number): number {
 export function lowPriorityAllowed(budget: { remaining: number; cap: number }): boolean {
   return budget.remaining > reserveForRepair(budget.cap);
 }
+
+/** キャンセル待ちの案内（お客さま自身が希望したもの）は、残りが5通を超えていれば送る */
+export function waitlistAllowed(budget: { remaining: number }): boolean {
+  return budget.remaining > 5;
+}

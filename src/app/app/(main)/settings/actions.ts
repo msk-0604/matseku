@@ -114,6 +114,24 @@ export async function saveBookingReminder(_prev: SettingsState, fd: FormData): P
   return { ok: true, message: enabled ? `保存しました。予約の前日${hour}時ごろにLINEでお知らせします` : "保存しました（前日リマインドは送りません）" };
 }
 
+/** キャンセル待ちの受付 */
+export async function saveWaitlist(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
+  const { supabase, salon, userId } = await requireSalon();
+  const enabled = fd.get("waitlist_enabled") === "on";
+  const { error } = await supabase.from("salons").update({ waitlist_enabled: enabled }).eq("id", salon.id);
+  if (error) return { error: `保存できませんでした（${error.message}）` };
+  await audit({ salonId: salon.id, actorUserId: userId, action: "waitlist_settings_updated", detail: { enabled } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? "保存しました。予約ページにキャンセル待ちが表示されます" : "保存しました（キャンセル待ちは受け付けません）" };
+}
+
+/** キャンセル待ちを店舗側で取り消す */
+export async function cancelWaitlistEntry(entryId: string) {
+  const { supabase, salon } = await requireSalon();
+  await supabase.from("waitlist_entries").update({ status: "canceled", updated_at: new Date().toISOString() }).eq("id", entryId).eq("salon_id", salon.id);
+  revalidatePath("/app/settings");
+}
+
 /** 来なくなったお客さまへの自動配信の設定 */
 export async function saveLapsedMessage(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
   const { supabase, salon, userId } = await requireSalon();

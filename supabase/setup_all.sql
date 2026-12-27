@@ -2135,3 +2135,319 @@ end;
 $$;
 revoke all on function public.hit_rate_limit(text, integer, integer) from public, anon, authenticated;
 grant execute on function public.hit_rate_limit(text, integer, integer) to service_role;
+
+-- ---------------------------------------------------------
+-- 20261228000000_booking_reminders.sql
+-- ---------------------------------------------------------
+-- =========================================================
+-- 予約の前日リマインド（LINE）
+-- 既存のデータは変更しません（列とテーブルの追加だけ）。初期値は「送らない」。
+-- =========================================================
+
+alter table public.salons
+  add column if not exists booking_reminder_enabled boolean not null default false,
+  -- 前日の何時に送るか（日本時間。お客さまが変更・キャンセルできる締切の前日20時より前）
+  add column if not exists booking_reminder_hour integer not null default 18 check (booking_reminder_hour between 10 and 19),
+  add column if not exists booking_reminder_template text check (char_length(booking_reminder_template) <= 300);
+
+-- サロン自身が読み書きできる列（ほかの列の権限は変えない）
+grant select (booking_reminder_enabled, booking_reminder_hour, booking_reminder_template) on public.salons to authenticated;
+grant update (booking_reminder_enabled, booking_reminder_hour, booking_reminder_template) on public.salons to authenticated;
+
+-- 送ったリマインドの記録。同じ予約の同じ日時には1回だけ（日時を変えたら、新しい日時でもう一度送れる）
+create table if not exists public.booking_reminders (
+  id          uuid primary key default gen_random_uuid(),
+  salon_id    uuid not null references public.salons (id) on delete cascade,
+  booking_id  uuid not null references public.bookings (id) on delete cascade,
+  customer_id uuid not null,
+  starts_at   timestamptz not null,
+  status      text not null default 'pending' check (status in ('pending', 'sent', 'failed', 'skipped')),
+  sent_at     timestamptz,
+  last_error  text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  foreign key (customer_id, salon_id) references public.customers (id, salon_id) on delete cascade,
+  unique (booking_id, starts_at)
+);
+create index if not exists booking_reminders_salon_sent_idx on public.booking_reminders (salon_id, sent_at);
+
+alter table public.booking_reminders enable row level security;
+-- 読み取りだけ（書き込みは自動処理が service role で行う）
+drop policy if exists "booking_reminders_select_own" on public.booking_reminders;
+create policy "booking_reminders_select_own" on public.booking_reminders
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+revoke insert, update, delete on public.booking_reminders from anon, authenticated;
+
+-- 今送るべき前日リマインド：明日（日本時間）の有効な予約で、店舗の送信時刻を過ぎていて、まだ送っていないもの
+create or replace function public.due_booking_reminders(p_now timestamptz)
+returns table (
+  salon_id      uuid,
+  booking_id    uuid,
+  customer_id   uuid,
+  customer_name text,
+  line_user_id  text,
+  starts_at     timestamptz,
+  ends_at       timestamptz,
+  menu_name     text
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select b.salon_id, b.id, c.id, c.name, c.line_user_id, b.starts_at, b.ends_at, m.name
+  from public.bookings b
+  join public.customers c on c.id = b.customer_id
+  join public.salons s on s.id = b.salon_id
+  left join public.menus m on m.id = b.menu_id
+  where b.status = 'confirmed'
+    and (b.starts_at at time zone 'Asia/Tokyo')::date = (p_now at time zone 'Asia/Tokyo')::date + 1
+    and s.booking_reminder_enabled
+    and extract(hour from (p_now at time zone 'Asia/Tokyo')) >= s.booking_reminder_hour
+    and extract(hour from (p_now at time zone 'Asia/Tokyo')) < 20
+    and public.salon_status_active(s.subscription_status, s.beta_ends_at)
+    and s.line_access_token is not null
+    and c.line_user_id is not null
+    and not c.line_blocked
+    and not c.notify_opt_out
+    and c.notify_consent_at is not null
+    and c.archived_at is null
+    -- 送った記録があれば送らない。ただし「送信中」のまま30分以上たったもの（処理の途中で止まった）は、
+    -- 同じ再送キーで送り直す（LINE 側で二重送信にならない。再送キーの有効期限24時間より前に限る）
+    and not exists (
+      select 1 from public.booking_reminders r
+      where r.booking_id = b.id and r.starts_at = b.starts_at
+        and not (r.status = 'pending' and r.created_at < p_now - interval '30 minutes' and r.created_at > p_now - interval '23 hours')
+    )
+  order by b.salon_id, b.starts_at
+$$;
+revoke all on function public.due_booking_reminders(timestamptz) from public, anon, authenticated;
+grant execute on function public.due_booking_reminders(timestamptz) to service_role;
+
+-- ---------------------------------------------------------
+-- 20261229000000_lapsed_messages.sql
+-- ---------------------------------------------------------
+-- =========================================================
+-- 来なくなったお客さま（休眠）への自動配信
+-- 既存のデータは変更しません（列とテーブルの追加だけ）。初期値は「送らない」。
+-- =========================================================
+
+alter table public.salons
+  add column if not exists lapsed_message_enabled boolean not null default false,
+  -- 最終来店から何日たったら送るか（最大3段階。例：45日・60日・90日）
+  add column if not exists lapsed_message_steps integer[] not null default '{45,60,90}'
+    check (cardinality(lapsed_message_steps) between 1 and 3 and 30 <= all (lapsed_message_steps) and 365 >= all (lapsed_message_steps)),
+  add column if not exists lapsed_message_template text check (char_length(lapsed_message_template) <= 300);
+
+grant select (lapsed_message_enabled, lapsed_message_steps, lapsed_message_template) on public.salons to authenticated;
+grant update (lapsed_message_enabled, lapsed_message_steps, lapsed_message_template) on public.salons to authenticated;
+
+-- 送った記録。同じ来店・同じ段階には1回だけ
+create table if not exists public.lapsed_messages (
+  id             uuid primary key default gen_random_uuid(),
+  salon_id       uuid not null references public.salons (id) on delete cascade,
+  customer_id    uuid not null,
+  cycle_visit_id uuid not null references public.visits (id) on delete cascade,
+  step_days      integer not null,
+  status         text not null default 'pending' check (status in ('pending', 'sent', 'failed', 'skipped')),
+  sent_at        timestamptz,
+  last_error     text,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  foreign key (customer_id, salon_id) references public.customers (id, salon_id) on delete cascade,
+  unique (customer_id, cycle_visit_id, step_days)
+);
+create index if not exists lapsed_messages_salon_sent_idx on public.lapsed_messages (salon_id, sent_at);
+
+alter table public.lapsed_messages enable row level security;
+drop policy if exists "lapsed_messages_select_own" on public.lapsed_messages;
+create policy "lapsed_messages_select_own" on public.lapsed_messages
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+revoke insert, update, delete on public.lapsed_messages from anon, authenticated;
+
+-- 今日送るべき休眠のお客さま。
+-- ・最新の来店から、いちばん大きく過ぎた段階の日数だけを見る（まとめて過ぎていても送るのは1通）
+-- ・その段階を過ぎてから14日以内だけ（何年も前のお客さまに突然送らない）
+-- ・同じ来店に対して、その段階以上をまだ送っていない
+-- ・直近14日以内に、リペア案内や休眠の案内を送っていない（続けて届かないように）
+-- ・今日以降の予約がない、配信できる状態（連携・同意・停止なし・ブロックなし・有効）
+create or replace function public.due_lapsed_messages(p_today date)
+returns table (
+  salon_id       uuid,
+  customer_id    uuid,
+  customer_name  text,
+  line_user_id   text,
+  cycle_visit_id uuid,
+  visited_at     date,
+  step_days      integer
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  with latest as (
+    select distinct on (v.customer_id) v.customer_id, v.id as visit_id, v.visited_at
+    from public.visits v
+    order by v.customer_id, v.visited_at desc, v.created_at desc
+  ),
+  stepped as (
+    select l.*, c.salon_id, c.name, c.line_user_id,
+           (select max(st) from unnest(s.lapsed_message_steps) st where l.visited_at + st <= p_today) as step
+    from latest l
+    join public.customers c on c.id = l.customer_id
+    join public.salons s on s.id = c.salon_id
+    where s.lapsed_message_enabled
+      and public.salon_status_active(s.subscription_status, s.beta_ends_at)
+      and s.line_access_token is not null
+      and c.line_user_id is not null
+      and not c.line_blocked
+      and not c.notify_opt_out
+      and c.notify_consent_at is not null
+      and c.archived_at is null
+  )
+  select st.salon_id, st.customer_id, st.name, st.line_user_id, st.visit_id, st.visited_at, st.step
+  from stepped st
+  where st.step is not null
+    and st.visited_at + st.step + 14 >= p_today
+    and not exists (
+      select 1 from public.bookings b
+      where b.customer_id = st.customer_id and b.status = 'confirmed'
+        and b.starts_at >= (p_today::timestamp at time zone 'Asia/Tokyo')
+    )
+    and not exists (
+      select 1 from public.lapsed_messages m
+      where m.customer_id = st.customer_id and m.cycle_visit_id = st.visit_id and m.step_days >= st.step
+    )
+    and not exists (
+      select 1 from public.lapsed_messages m
+      where m.customer_id = st.customer_id and coalesce(m.sent_at, m.created_at) > (p_today::timestamp at time zone 'Asia/Tokyo') - interval '14 days'
+    )
+    and not exists (
+      select 1 from public.reminders r
+      where r.customer_id = st.customer_id and coalesce(r.sent_at, r.created_at) > (p_today::timestamp at time zone 'Asia/Tokyo') - interval '14 days'
+    )
+  order by st.salon_id, st.visited_at
+$$;
+revoke all on function public.due_lapsed_messages(date) from public, anon, authenticated;
+grant execute on function public.due_lapsed_messages(date) to service_role;
+
+-- ---------------------------------------------------------
+-- 20261230000000_waitlist.sql
+-- ---------------------------------------------------------
+-- =========================================================
+-- キャンセル待ち・空き枠の案内
+-- 既存のデータは変更しません（列とテーブルの追加だけ）。初期値は「使わない」。
+-- =========================================================
+
+alter table public.salons
+  add column if not exists waitlist_enabled boolean not null default false;
+grant select (waitlist_enabled) on public.salons to authenticated;
+grant update (waitlist_enabled) on public.salons to authenticated;
+
+-- お客さまのキャンセル待ち（1人につき有効なものは1件）
+create table if not exists public.waitlist_entries (
+  id               uuid primary key default gen_random_uuid(),
+  salon_id         uuid not null references public.salons (id) on delete cascade,
+  customer_id      uuid not null,
+  date_from        date not null,
+  date_to          date not null,
+  time_pref        text not null default 'any' check (time_pref in ('any', 'morning', 'afternoon', 'evening')),
+  status           text not null default 'active' check (status in ('active', 'booked', 'canceled', 'expired')),
+  notify_count     integer not null default 0,
+  last_notified_at timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  check (date_to >= date_from and date_to <= date_from + 60),
+  foreign key (customer_id, salon_id) references public.customers (id, salon_id) on delete cascade
+);
+create unique index if not exists waitlist_one_active_per_customer on public.waitlist_entries (customer_id) where status = 'active';
+create index if not exists waitlist_salon_active_idx on public.waitlist_entries (salon_id, date_from, date_to) where status = 'active';
+
+alter table public.waitlist_entries enable row level security;
+-- サロンは自分の店のキャンセル待ちを見られる・取り消せる（登録はお客さまの予約ページから service role で行う）
+drop policy if exists "waitlist_select_own" on public.waitlist_entries;
+create policy "waitlist_select_own" on public.waitlist_entries
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+drop policy if exists "waitlist_update_own" on public.waitlist_entries;
+create policy "waitlist_update_own" on public.waitlist_entries
+  for update to authenticated
+  using (salon_id = (select public.current_salon_id()))
+  with check (salon_id = (select public.current_salon_id()));
+revoke insert, delete on public.waitlist_entries from anon, authenticated;
+revoke update on public.waitlist_entries from anon, authenticated;
+grant update (status, updated_at) on public.waitlist_entries to authenticated;
+
+-- 空きの案内の記録。同じキャンセル待ちに、同じ空き（開始日時）は1回だけ
+create table if not exists public.waitlist_notifications (
+  id         uuid primary key default gen_random_uuid(),
+  salon_id   uuid not null references public.salons (id) on delete cascade,
+  entry_id   uuid not null references public.waitlist_entries (id) on delete cascade,
+  starts_at  timestamptz not null,
+  status     text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
+  last_error text,
+  created_at timestamptz not null default now(),
+  unique (entry_id, starts_at)
+);
+alter table public.waitlist_notifications enable row level security;
+drop policy if exists "waitlist_notifications_select_own" on public.waitlist_notifications;
+create policy "waitlist_notifications_select_own" on public.waitlist_notifications
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+revoke insert, update, delete on public.waitlist_notifications from anon, authenticated;
+
+-- 空いた時間に合うキャンセル待ち（登録の早い順に最大 p_limit 人）
+create or replace function public.waitlist_matches(p_salon_id uuid, p_starts_at timestamptz, p_limit integer default 3)
+returns table (entry_id uuid, customer_id uuid, customer_name text, line_user_id text)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select w.id, c.id, c.name, c.line_user_id
+  from public.waitlist_entries w
+  join public.customers c on c.id = w.customer_id
+  join public.salons s on s.id = w.salon_id
+  where w.salon_id = p_salon_id
+    and w.status = 'active'
+    and s.waitlist_enabled
+    and public.salon_status_active(s.subscription_status, s.beta_ends_at)
+    and (p_starts_at at time zone 'Asia/Tokyo')::date between w.date_from and w.date_to
+    and (
+      w.time_pref = 'any'
+      or (w.time_pref = 'morning' and extract(hour from p_starts_at at time zone 'Asia/Tokyo') < 12)
+      or (w.time_pref = 'afternoon' and extract(hour from p_starts_at at time zone 'Asia/Tokyo') between 12 and 16)
+      or (w.time_pref = 'evening' and extract(hour from p_starts_at at time zone 'Asia/Tokyo') >= 17)
+    )
+    and c.line_user_id is not null
+    and not c.line_blocked
+    and not c.notify_opt_out
+    and c.notify_consent_at is not null
+    and c.archived_at is null
+    and not exists (
+      select 1 from public.bookings b
+      where b.customer_id = c.id and b.status = 'confirmed' and b.starts_at > now()
+    )
+    and not exists (
+      select 1 from public.waitlist_notifications n where n.entry_id = w.id and n.starts_at = p_starts_at
+    )
+  order by w.created_at
+  limit greatest(1, least(p_limit, 10))
+$$;
+revoke all on function public.waitlist_matches(uuid, timestamptz, integer) from public, anon, authenticated;
+grant execute on function public.waitlist_matches(uuid, timestamptz, integer) to service_role;
+
+-- 空いた時間の記録（キャンセル・変更で空いたとき）。夜間に空いた分は翌日10時以降に案内する
+create table if not exists public.waitlist_openings (
+  id           uuid primary key default gen_random_uuid(),
+  salon_id     uuid not null references public.salons (id) on delete cascade,
+  starts_at    timestamptz not null,
+  ends_at      timestamptz not null,
+  created_at   timestamptz not null default now(),
+  processed_at timestamptz
+);
+create index if not exists waitlist_openings_pending_idx on public.waitlist_openings (created_at) where processed_at is null;
+alter table public.waitlist_openings enable row level security;
+drop policy if exists "waitlist_openings_select_own" on public.waitlist_openings;
+create policy "waitlist_openings_select_own" on public.waitlist_openings
+  for select to authenticated using (salon_id = (select public.current_salon_id()));
+revoke insert, update, delete on public.waitlist_openings from anon, authenticated;

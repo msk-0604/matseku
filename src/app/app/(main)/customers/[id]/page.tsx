@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CYCLE_SOURCE_LABEL, reminderBlockers, resolveRepairCycle } from "@/lib/repair-cycle";
 import { notFound } from "next/navigation";
 import { requireSalon } from "@/lib/auth";
 import { addDays, daysBetween, formatDate, formatDateLong, formatSlot, todayJst } from "@/lib/date";
@@ -69,8 +70,27 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
 
   const last = visits[0];
   // 周期：来店記録の次回周期 → 顧客の設定 → メニュー → 店の初期値（毎朝の自動案内と同じ順番）
-  const repairDays = last?.next_repair_days ?? customer.repair_days ?? last?.menus?.repair_days ?? salon.default_repair_days;
+  const cycle = resolveRepairCycle({
+    visitDays: last?.next_repair_days,
+    customerDays: customer.repair_days,
+    menuDays: last?.menus?.repair_days,
+    salonDays: salon.default_repair_days,
+  });
+  const repairDays = cycle.days;
   const nextRepair = last ? addDays(last.visited_at, repairDays) : null;
+  const { count: sentForLast } = last
+    ? await supabase.from("reminders").select("id", { count: "exact", head: true }).eq("customer_id", id).eq("cycle_visit_id", last.id)
+    : { count: 0 };
+  const blockers = reminderBlockers({
+    hasVisit: Boolean(last),
+    lineUserId: customer.line_user_id,
+    lineBlocked: customer.line_blocked,
+    notifyOptOut: customer.notify_opt_out,
+    notifyConsentAt: customer.notify_consent_at,
+    archived: Boolean(customer.archived_at),
+    hasUpcomingBooking: Boolean(upcoming),
+    alreadySentForLastVisit: (sentForLast ?? 0) > 0,
+  });
 
   return (
     <div className="mt-2 space-y-4">
@@ -130,11 +150,19 @@ async function Karte({ params }: { params: PageProps<"/app/customers/[id]">["par
           <p className="text-sm">
             前回 {formatDate(last.visited_at, today)}（{daysBetween(last.visited_at, today)}日前）→ 次回目安{" "}
             <b className={nextRepair <= today ? "text-brand-600" : ""}>{formatDate(nextRepair, today)}</b>
-            <span className="text-neutral-500">（{repairDays}日周期）</span>
+            <span className="text-neutral-500">（{repairDays}日周期・{CYCLE_SOURCE_LABEL[cycle.source]}）</span>
           </p>
         ) : (
           <p className="text-sm text-neutral-500">来店記録がまだありません</p>
         )}
+        {blockers.length === 0 ? (
+          <p className="mt-2 text-xs text-green-700">✓ 次回目安の日の朝10時に、LINEでリペア案内が自動で届きます</p>
+        ) : (
+          <div className="mt-2 rounded bg-neutral-50 p-2 text-xs text-neutral-600">
+            自動のリペア案内は届きません：{blockers.join("／")}
+          </div>
+        )}
+        <Link href={`/app/customers/${id}/edit`} className="mt-1 inline-block text-xs text-brand-600 underline">このお客さまの周期を変える</Link>
       </section>
 
       <section className="card">

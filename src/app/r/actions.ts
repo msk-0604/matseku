@@ -2,9 +2,11 @@
 
 import { readBookingToken } from "@/lib/booking-link";
 import { stripHonorific } from "@/lib/text";
+import { after as runAfter } from "next/server";
+import { notifyWaitlist, type TimePref } from "@/lib/waitlist";
 import { sign } from "@/lib/crypto";
 import { isActiveStatus } from "@/lib/billing";
-import { formatSlot } from "@/lib/date";
+import { addDays, formatSlot, todayJst } from "@/lib/date";
 import { sendEmail, simpleEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
@@ -175,6 +177,7 @@ export async function bookByToken(token: string, slotId: string, menuId: string 
     type: "booking_created",
     props: { source: reminderId ? "reminder" : "direct", channel: "line", from_reminder_link: Boolean(r.reminderId) },
   });
+  await closeWaitlist(r.admin, r.customer.id, "booked");
   const booked = await findUpcoming(r.admin, r.salon.id, r.customer.id);
   if (booked) await notifySalon(r.admin, r.salon.id, `${stripHonorific(r.customer.name)}さんがLINEから予約しました`, [`日時：${formatSlot(booked.starts_at, booked.ends_at)}`]);
   return booked ? { ok: true, booking: booked } : { ok: false, error: "予約を確認できませんでした" };
@@ -199,6 +202,8 @@ export async function rescheduleByToken(token: string, bookingId: string, slotId
   if (!newId) return { ok: false, error: "申し訳ありません。この時間は先に埋まってしまいました。元のご予約はそのままです", taken: true };
 
   await r.admin.from("events").insert({ salon_id: r.salon.id, type: "booking_rescheduled", props: { by: "customer" } });
+  const admin = r.admin;
+  runAfter(() => notifyWaitlist(admin, r.salon.id, before.starts_at, before.ends_at));
   const after = await findUpcoming(r.admin, r.salon.id, r.customer.id);
   if (after) {
     await notifySalon(r.admin, r.salon.id, `${stripHonorific(r.customer.name)}さんが予約を変更しました`, [
@@ -217,6 +222,8 @@ export async function cancelByToken(token: string, bookingId: string): Promise<{
   const { data: ok } = await r.admin.rpc("customer_cancel_booking", { p_salon_id: r.salon.id, p_customer_id: r.customer.id, p_booking_id: bookingId });
   if (!ok) return { ok: false, error: "前日20時を過ぎたため、ここではキャンセルできません。サロンへ直接ご連絡ください" };
   await r.admin.from("events").insert({ salon_id: r.salon.id, type: "booking_canceled", props: { by: "customer" } });
+  const admin = r.admin;
+  runAfter(() => notifyWaitlist(admin, r.salon.id, before.starts_at, before.ends_at));
   await notifySalon(r.admin, r.salon.id, `${stripHonorific(r.customer.name)}さんが予約をキャンセルしました`, [`日時：${formatSlot(before.starts_at, before.ends_at)}`]);
   return { ok: true };
 }
@@ -247,5 +254,57 @@ export async function setNotifyByToken(token: string, optOut: boolean): Promise<
     .eq("salon_id", r.salon.id);
   if (error) return { ok: false, error: "変更できませんでした。時間をおいてもう一度お試しください" };
   await r.admin.from("events").insert({ salon_id: r.salon.id, type: optOut ? "notify_opt_out" : "notify_opt_in", props: { via: "booking_page" } });
+  return { ok: true };
+}
+
+/** キャンセル待ちを閉じる（DB の更新前なら何もしない） */
+async function closeWaitlist(admin: Admin, customerId: string, status: "booked" | "canceled") {
+  await admin.from("waitlist_entries").update({ status, updated_at: new Date().toISOString() }).eq("customer_id", customerId).eq("status", "active");
+}
+
+export type WaitlistView = { enabled: false } | { enabled: true; entry: { dateFrom: string; dateTo: string; timePref: TimePref } | null };
+
+/** キャンセル待ちの状態（店舗が使っていなければ enabled: false） */
+export async function loadWaitlist(token: string): Promise<WaitlistView> {
+  const r = await resolve(token);
+  if ("error" in r) return { enabled: false };
+  const { data: s, error } = await r.admin.from("salons").select("waitlist_enabled").eq("id", r.salon.id).maybeSingle();
+  if (error || !s?.waitlist_enabled) return { enabled: false };
+  const { data: e } = await r.admin
+    .from("waitlist_entries")
+    .select("date_from, date_to, time_pref")
+    .eq("customer_id", r.customer.id)
+    .eq("status", "active")
+    .gte("date_to", todayJst())
+    .maybeSingle();
+  return { enabled: true, entry: e ? { dateFrom: e.date_from as string, dateTo: e.date_to as string, timePref: e.time_pref as TimePref } : null };
+}
+
+const PREFS: TimePref[] = ["any", "morning", "afternoon", "evening"];
+
+/** キャンセル待ちに登録する（1人1件。登録し直すと前のものは取り消し） */
+export async function joinWaitlist(token: string, dateFrom: string, dateTo: string, timePref: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await resolve(token);
+  if ("error" in r) return { ok: false, error: "このページは使えなくなりました。トークで「予約」と送ってください" };
+  const { data: s } = await r.admin.from("salons").select("waitlist_enabled").eq("id", r.salon.id).maybeSingle();
+  if (!s?.waitlist_enabled) return { ok: false, error: "現在、キャンセル待ちは受け付けていません" };
+  const today = todayJst();
+  const ymd = /^\d{4}-\d{2}-\d{2}$/;
+  if (!ymd.test(dateFrom) || !ymd.test(dateTo) || dateFrom < today || dateTo < dateFrom || dateTo > addDays(dateFrom, 60)) {
+    return { ok: false, error: "希望の期間を確認してください（今日以降・60日以内）" };
+  }
+  if (!PREFS.includes(timePref as TimePref)) return { ok: false, error: "希望の時間帯を選んでください" };
+  if (await findUpcoming(r.admin, r.salon.id, r.customer.id)) return { ok: false, error: "すでにご予約があります" };
+  await closeWaitlist(r.admin, r.customer.id, "canceled");
+  const { error } = await r.admin.from("waitlist_entries").insert({ salon_id: r.salon.id, customer_id: r.customer.id, date_from: dateFrom, date_to: dateTo, time_pref: timePref });
+  if (error) return { ok: false, error: "登録できませんでした。時間をおいてもう一度お試しください" };
+  await r.admin.from("events").insert({ salon_id: r.salon.id, type: "waitlist_joined", props: { time_pref: timePref } });
+  return { ok: true };
+}
+
+export async function leaveWaitlist(token: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await resolve(token);
+  if ("error" in r) return { ok: false, error: "このページは使えなくなりました" };
+  await closeWaitlist(r.admin, r.customer.id, "canceled");
   return { ok: true };
 }

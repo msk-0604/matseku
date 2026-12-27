@@ -30,6 +30,17 @@ export async function setWebhookEndpoint(accessToken: string, endpoint: string):
   return res.ok;
 }
 
+/** LINE に登録されている Webhook の送り先URLと、「Webhookの利用」がオンか */
+export async function getWebhookEndpoint(accessToken: string): Promise<{ endpoint: string; active: boolean } | null> {
+  try {
+    const res = await lineFetch("/v2/bot/channel/webhook/endpoint", accessToken);
+    if (!res.ok) return null;
+    return (await res.json()) as { endpoint: string; active: boolean };
+  } catch {
+    return null;
+  }
+}
+
 /** LINE からテスト送信してもらう（署名の検証に成功すれば チャネルシークレットも正しい） */
 export async function testWebhook(
   accessToken: string,

@@ -15,7 +15,10 @@ export default function CustomersPage({ searchParams }: PageProps<"/app/customer
     <>
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-xl font-bold">顧客一覧</h1>
-        <Link href="/app/customers/new" className="btn-primary">＋ 新規</Link>
+        <div className="flex items-center gap-3">
+          <Link href="/app/customers/import" className="text-sm text-brand-600 underline">CSV取り込み</Link>
+          <Link href="/app/customers/new" className="btn-primary">＋ 新規</Link>
+        </div>
       </div>
       <div className="mb-3 flex justify-between text-sm">
         <Link href="/app/customers/lapsed" className="text-brand-600">来なくなったお客さま →</Link>

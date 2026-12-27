@@ -7,12 +7,18 @@ import { requireSalon } from "@/lib/auth";
 import { jstTime, jstToIso, todayJst } from "@/lib/date";
 import { stripHonorific, toHiragana } from "@/lib/text";
 import { isOverlapError } from "@/lib/schedule";
+import { after } from "next/server";
+import { notifyWaitlist } from "@/lib/waitlist";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function cancelBooking(bookingId: string) {
   const { supabase, salon } = await requireSalon();
+  const { data: before } = await supabase.from("bookings").select("starts_at, ends_at").eq("id", bookingId).maybeSingle();
   const { error } = await supabase.rpc("cancel_booking", { p_booking_id: bookingId });
   if (error) throw new Error(`取り消せませんでした（${error.message}）`);
   await supabase.from("events").insert({ salon_id: salon.id, type: "booking_canceled", props: {} });
+  // 空いた時間をキャンセル待ちのお客さまに案内する（画面の応答のあとで）
+  if (before) after(() => notifyWaitlist(createAdminClient(), salon.id, before.starts_at as string, before.ends_at as string));
   revalidatePath("/app/bookings");
   revalidatePath("/app/slots");
 }

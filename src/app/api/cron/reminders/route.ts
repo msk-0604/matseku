@@ -9,6 +9,7 @@ import { alertOperator } from "@/lib/alert";
 import { reminderFlex, renderTemplate } from "@/lib/reminder";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/url";
+import { sendLapsedMessages } from "@/lib/lapsed-send";
 
 /*
  * 毎朝のリペア案内（Vercel Cron が毎日 10:00 JST に呼ぶ）
@@ -205,7 +206,9 @@ export async function GET(request: NextRequest) {
   if (totals.failed >= 5 && totals.failed / Math.max(1, totals.sent + totals.failed) > 0.2) {
     await alertOperator("reminders_failure_rate", "リペア案内の送信失敗が多い", [`本日の送信：成功 ${totals.sent}通 / 失敗 ${totals.failed}通`, "events テーブルの reminder_failed で原因を確認してください。"]);
   }
-  return NextResponse.json({ today, total: rows.length, summary });
+  // リペア案内のあとに、休眠のお客さまへの案内（優先度が低いので、残りが少なければ送らない）
+  const lapsed = await sendLapsedMessages(admin, base, today, month);
+  return NextResponse.json({ today, total: rows.length, summary, lapsed });
 }
 
 async function logEvent(admin: Admin, salonId: string, type: string, props: object) {

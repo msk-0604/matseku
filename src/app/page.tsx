@@ -50,6 +50,7 @@ export default function Home() {
           <Link href="/app/login" className="btn-secondary flex-1">ログイン</Link>
         </div>
         <p className="mt-3 text-xs text-neutral-500">14日間無料・月額7,480円（税込）・初期費用0円・いつでも解約できます</p>
+        <Link href="/demo" className="mt-3 inline-block text-sm font-bold text-brand-600 underline">登録なしで画面を体験する（デモ）→</Link>
       </section>
 
       <section className="space-y-3">

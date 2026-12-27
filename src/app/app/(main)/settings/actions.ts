@@ -9,6 +9,7 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { getBotInfo, setWebhookEndpoint, testWebhook } from "@/lib/line";
 import { randomInt } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { explainWebhookTest } from "@/lib/line-diagnosis";
 import { getBaseUrl, webhookUrl } from "@/lib/url";
 import { priceIdFor, stripe } from "@/lib/stripe";
 
@@ -93,6 +94,94 @@ export async function saveLineSettings(_prev: SettingsState, fd: FormData): Prom
     };
   }
   return { ok: true, message: `「${bot.displayName}」と接続しました。次は「LINEの応答設定」に進んでください` };
+}
+
+/** 予約の前日リマインド（LINE）の設定 */
+export async function saveBookingReminder(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
+  const { supabase, salon, userId } = await requireSalon();
+  const enabled = fd.get("booking_reminder_enabled") === "on";
+  const hour = Number(fd.get("booking_reminder_hour"));
+  const template = String(fd.get("booking_reminder_template") ?? "").trim();
+  if (!Number.isInteger(hour) || hour < 10 || hour > 19) return { error: "送る時刻は10時〜19時から選んでください" };
+  if (template.length > 300) return { error: "文面は300文字以内にしてください" };
+  const { error } = await supabase
+    .from("salons")
+    .update({ booking_reminder_enabled: enabled, booking_reminder_hour: hour, booking_reminder_template: template || null })
+    .eq("id", salon.id);
+  if (error) return { error: `保存できませんでした（${error.message}）` };
+  await audit({ salonId: salon.id, actorUserId: userId, action: "booking_reminder_settings_updated", detail: { enabled, hour } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? `保存しました。予約の前日${hour}時ごろにLINEでお知らせします` : "保存しました（前日リマインドは送りません）" };
+}
+
+/** キャンセル待ちの受付 */
+export async function saveWaitlist(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
+  const { supabase, salon, userId } = await requireSalon();
+  const enabled = fd.get("waitlist_enabled") === "on";
+  const { error } = await supabase.from("salons").update({ waitlist_enabled: enabled }).eq("id", salon.id);
+  if (error) return { error: `保存できませんでした（${error.message}）` };
+  await audit({ salonId: salon.id, actorUserId: userId, action: "waitlist_settings_updated", detail: { enabled } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? "保存しました。予約ページにキャンセル待ちが表示されます" : "保存しました（キャンセル待ちは受け付けません）" };
+}
+
+/** キャンセル待ちを店舗側で取り消す */
+export async function cancelWaitlistEntry(entryId: string) {
+  const { supabase, salon } = await requireSalon();
+  await supabase.from("waitlist_entries").update({ status: "canceled", updated_at: new Date().toISOString() }).eq("id", entryId).eq("salon_id", salon.id);
+  revalidatePath("/app/settings");
+}
+
+/** 来なくなったお客さまへの自動配信の設定 */
+export async function saveLapsedMessage(_prev: SettingsState, fd: FormData): Promise<SettingsState> {
+  const { supabase, salon, userId } = await requireSalon();
+  const enabled = fd.get("lapsed_message_enabled") === "on";
+  const steps = [...new Set(
+    String(fd.get("lapsed_message_steps") ?? "")
+      .normalize("NFKC")
+      .split(/[,、\s]+/)
+      .filter(Boolean)
+      .map(Number),
+  )].sort((a, b) => a - b);
+  if (steps.length < 1 || steps.length > 3 || steps.some((d) => !Number.isInteger(d) || d < 30 || d > 365)) {
+    return { error: "日数は30〜365の数字を、3つまで「,」で区切って入れてください（例：45,60,90）" };
+  }
+  const template = String(fd.get("lapsed_message_template") ?? "").trim();
+  if (template.length > 300) return { error: "文面は300文字以内にしてください" };
+  const { error } = await supabase
+    .from("salons")
+    .update({ lapsed_message_enabled: enabled, lapsed_message_steps: steps, lapsed_message_template: template || null })
+    .eq("id", salon.id);
+  if (error) return { error: `保存できませんでした（${error.message}）` };
+  await audit({ salonId: salon.id, actorUserId: userId, action: "lapsed_message_settings_updated", detail: { enabled, steps } });
+  revalidatePath("/app/settings");
+  return { ok: true, message: enabled ? `保存しました。最終来店から ${steps.join("日・")}日 で、朝10時ごろに案内します` : "保存しました（自動配信はしません）" };
+}
+
+/** Webhook の送り先をリペアコールに登録し直して、LINE からの確認を試す */
+export async function repairWebhook(): Promise<SettingsState> {
+  const { salon, userId } = await requireSalon();
+  const admin = createAdminClient();
+  const { data: cred } = await admin.from("salons").select("line_access_token").eq("id", salon.id).single();
+  if (!cred?.line_access_token) return { error: "先にLINE公式アカウントを接続してください" };
+  let token: string;
+  try {
+    token = decrypt(cred.line_access_token);
+  } catch {
+    return { error: "保存されたトークンを読み取れませんでした。トークンを貼り付け直してください" };
+  }
+  const base = await getBaseUrl();
+  if (base.startsWith("http://")) return { error: "ローカル環境では Webhook を登録できません" };
+  const endpoint = webhookUrl(base, salon.id);
+  if (!(await setWebhookEndpoint(token, endpoint))) return { error: "Webhook を登録できませんでした。トークンが有効か確認してください" };
+  const test = await testWebhook(token, endpoint);
+  await audit({ salonId: salon.id, actorUserId: userId, action: "line_webhook_repaired" });
+  revalidatePath("/app/settings/line");
+  if (!test.success) {
+    const e = explainWebhookTest(test);
+    return { error: `登録しましたが、確認に失敗しました。${e.detail}。${e.fix}` };
+  }
+  return { ok: true, message: "Webhook を登録し直しました。LINE からの確認にも成功しました" };
 }
 
 function newTestCode(): string {

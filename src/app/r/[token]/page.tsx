@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import type { Metadata } from "next";
-import { loadBookingPage } from "../actions";
+import { loadBookingPage, loadWaitlist } from "../actions";
+import { addDays, todayJst } from "@/lib/date";
+import { WaitlistBox } from "./waitlist-box";
 import { BookView } from "./book-view";
 import { NotifyToggle } from "./notify-toggle";
 
@@ -31,6 +33,8 @@ async function Content({ params }: { params: PageProps<"/r/[token]">["params"] }
   if (!data.ok) {
     return <p className="m-4 rounded-lg bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">{REASONS[data.reason]}</p>;
   }
+  const waitlist = data.upcoming ? null : await loadWaitlist(decodeURIComponent(token));
+  const today = todayJst();
   return (
     <>
       <header className="border-b border-neutral-200 bg-white px-4 py-3 text-center font-bold">{data.salonName}</header>
@@ -43,6 +47,7 @@ async function Content({ params }: { params: PageProps<"/r/[token]">["params"] }
           menus={data.menus}
           upcoming={data.upcoming}
         />
+        {waitlist?.enabled && <WaitlistBox token={decodeURIComponent(token)} initial={waitlist} today={addDays(today, 1)} maxDate={addDays(today, 60)} />}
         <NotifyToggle token={token} initialOptOut={data.notifyOptOut} />
       </main>
     </>

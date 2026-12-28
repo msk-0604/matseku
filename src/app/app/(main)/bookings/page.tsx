@@ -56,7 +56,7 @@ function BookingRow({ r, today, staffName }: { r: Row; today: string; staffName?
     <li className="flex items-start gap-3 px-4 py-3">
       <div className="w-20 shrink-0 text-sm">
         <div className="font-semibold">{jstTime(r.starts_at)}<span className="text-xs font-normal text-neutral-400">〜{jstTime(r.ends_at)}</span></div>
-        <div className="text-xs text-neutral-500">{formatDate(jstDate(r.starts_at), today)}</div>
+        <div className="whitespace-nowrap text-xs text-neutral-500">{formatDate(jstDate(r.starts_at), today)}</div>
       </div>
       <Link href={`/app/customers/${r.customers.id}`} className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">

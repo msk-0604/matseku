@@ -138,7 +138,9 @@ async function Slots({ searchParams }: { searchParams: PageProps<"/app/slots">["
           const list = slots.filter((s) => jstDate(s.starts_at) === d);
           return (
             <li key={d} className={`flex gap-3 px-4 py-3 ${d < today ? "opacity-50" : ""}`}>
-              <div className={`w-16 shrink-0 text-sm font-semibold ${d === today ? "text-brand-600" : ""}`}>{formatDate(d, today)}</div>
+              <div className={`w-16 shrink-0 text-sm font-semibold ${d === today ? "text-brand-600" : ""}`}>
+                <DayLabel text={formatDate(d, today)} />
+              </div>
               <div className="flex flex-1 flex-wrap gap-2">
                 {list.length === 0 && <span className="text-sm text-neutral-400">—</span>}
                 {list.map((s) =>
@@ -162,5 +164,17 @@ async function Slots({ searchParams }: { searchParams: PageProps<"/app/slots">["
       </ul>
       <p className="text-xs text-neutral-500">空き枠は、お客さまのLINE予約ページ（4週間先まで）に表示されます。×で削除できます（予約済みの枠は削除できません）。</p>
     </div>
+  );
+}
+
+/** 「2027/1/2(土)」のように年が付くときは、年を上の行に小さく出す（幅からはみ出さないように） */
+function DayLabel({ text }: { text: string }) {
+  const m = text.match(/^(\d{4})\/(.+)$/);
+  if (!m) return <>{text}</>;
+  return (
+    <>
+      <span className="block text-xs font-normal text-neutral-500">{m[1]}年</span>
+      <span className="whitespace-nowrap">{m[2]}</span>
+    </>
   );
 }

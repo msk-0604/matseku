@@ -29,7 +29,7 @@ async function BillingBanner() {
     const urgent = left <= 7;
     return (
       <div className={`flex items-center justify-between gap-2 px-4 py-2 text-sm ${urgent ? "bg-amber-100 text-amber-900" : "bg-brand-50 text-brand-700"}`}>
-        <span>ベータ版：無料期間は{left === 0 ? "本日まで" : `あと${left}日`}</span>
+        <span className="whitespace-nowrap">ベータ版 {left === 0 ? "本日まで" : `あと${left}日`}</span>
         <span className="flex shrink-0 gap-3">
           <Link href="/app/feedback" className="underline">ご意見を送る</Link>
           {urgent && <Link href="/app/settings#billing" className="font-semibold underline">続けて使う</Link>}

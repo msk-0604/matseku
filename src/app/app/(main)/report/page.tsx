@@ -100,9 +100,9 @@ async function Report({ searchParams }: { searchParams: PageProps<"/app/report">
       <section>
         <h2 className="mb-2 text-sm font-bold text-neutral-600">リペア案内の成果</h2>
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="LINE送信数（この月）" value={`${pushCount}通`} sub={`上限 ${limit}通・うち案内 ${r.remindersSent}通${r.remindersFailed ? `・失敗 ${r.remindersFailed}通` : ""}`} />
+          <Stat label="LINE送信数（この月）" value={`${pushCount}通`} sub={`上限${limit}・案内${r.remindersSent}${r.remindersFailed ? `・失敗${r.remindersFailed}` : ""}`} />
           <Stat label="案内からの予約" value={`${r.reminderBookingCustomers}人`} sub={`${r.reminderBookings}件・転換率 ${r.conversion ? pct(r.conversion.booked, r.conversion.sent) : "—"}`} />
-          <Stat label="実際に来店した人" value={`${r.reminderVisitCustomers}人`} sub={`案内からの予約で来店 ${r.reminderVisits}件`} />
+          <Stat label="実際に来店した人" value={`${r.reminderVisitCustomers}人`} sub={`来店 ${r.reminderVisits}件`} />
           <Stat accent label="案内経由の来店売上" value={yen(r.reminderSales)} delta={changeRate(r.reminderSales, p.reminderSales)} sub="来店記録の金額" />
         </div>
       </section>

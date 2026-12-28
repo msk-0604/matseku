@@ -25,9 +25,9 @@ export default function TokushohoPage() {
       <table className="w-full border-collapse text-sm">
         <tbody>
           {ROWS.map(([k, v]) => (
-            <tr key={k} className="border-b border-neutral-200 align-top">
-              <th className="w-36 py-3 pr-3 text-left font-semibold">{k}</th>
-              <td className="py-3">{v}</td>
+            <tr key={k} className="flex flex-col border-b border-neutral-200 py-3 align-top sm:table-row sm:py-0">
+              <th className="pb-1 text-left font-semibold sm:w-44 sm:py-3 sm:pr-3">{k}</th>
+              <td className="sm:py-3">{v}</td>
             </tr>
           ))}
         </tbody>

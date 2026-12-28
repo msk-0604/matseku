@@ -22,7 +22,7 @@ export function PricingForm() {
         {(
           [
             ["monthly", "月額", "7,480円", "/月（税込）"],
-            ["yearly", "年額", "74,800円", "/年（税込）2か月分お得"],
+            ["yearly", "年額", "74,800円", "/年（税込）・2か月分お得"],
           ] as const
         ).map(([value, label, price, note]) => (
           <label
@@ -32,7 +32,7 @@ export function PricingForm() {
             <input type="radio" name="plan" value={value} checked={plan === value} onChange={() => setPlan(value)} className="sr-only" />
             <div className="text-sm font-semibold text-neutral-600">{label}</div>
             <div className="text-2xl font-bold">{price}</div>
-            <div className="text-xs text-neutral-500">{note}</div>
+            <div className="text-xs text-neutral-500">{note.split("・").map((t) => <span key={t} className="block">{t}</span>)}</div>
           </label>
         ))}
       </div>

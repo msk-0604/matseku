@@ -13,9 +13,9 @@ async function Gate({ children }: { children: React.ReactNode }) {
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
     <div className="mx-auto min-h-dvh max-w-5xl px-4 pb-16">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-neutral-200 py-3">
+      <header className="flex flex-col gap-1 border-b border-neutral-200 py-3 sm:flex-row sm:items-center sm:gap-4">
         <span className="font-bold">リペアコール 運営管理</span>
-        <nav className="flex gap-3 text-sm">
+        <nav className="-mx-4 flex gap-4 overflow-x-auto whitespace-nowrap px-4 pb-1 text-sm sm:mx-0 sm:px-0">
           <Link href="/admin" className="text-brand-600">ダッシュボード</Link>
           <Link href="/admin/revenue" className="text-brand-600">売上・KPI</Link>
           <Link href="/admin/invites" className="text-brand-600">ベータ招待</Link>

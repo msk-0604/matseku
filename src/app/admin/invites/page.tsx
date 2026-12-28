@@ -22,8 +22,8 @@ export default function InvitesPage() {
           <div>
             <label htmlFor="mode" className="label">種類</label>
             <select id="mode" name="mode" defaultValue="beta" className="input">
-              <option value="beta">ベータ版（カード登録なし・自動課金なし）</option>
-              <option value="trial">正式版の無料体験を延長（カード登録あり）</option>
+              <option value="beta">ベータ版（カードなし）</option>
+              <option value="trial">無料体験の延長（カードあり）</option>
             </select>
           </div>
           <div className="grid grid-cols-2 gap-3">

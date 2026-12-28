@@ -59,7 +59,7 @@ async function RevenueView() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Kpi label="入金額（税込）" value={yen(cur.paid)} sub={`税抜 ${yen(excludingTax(cur.paid))}・前月比 ${delta(changeRate(cur.paid, prev.paid))}・前年同月比 ${delta(changeRate(cur.paid, yoy?.paid ?? 0))}`} />
           <Kpi label="請求額（税込）" value={yen(cur.billed)} sub="今月作られた請求（値引き後）" />
-          <Kpi label="Stripe手数料（推定）" value={yen(cur.feeEstimate)} sub={`入金額 × ${STRIPE_FEE_RATE * 100}%。実額はStripeで確認`} />
+          <Kpi label="Stripe手数料（推定）" value={yen(cur.feeEstimate)} sub={`入金額 × ${Math.round(STRIPE_FEE_RATE * 1000) / 10}%。実額はStripeで確認`} />
           <Kpi label="差し引き（推定）" value={yen(cur.net)} sub="入金 − 返金 − 手数料" />
           <Kpi label="返金額" value={yen(cur.refunded)} />
           <Kpi label="紹介割引額" value={yen(cur.referralDiscount)} sub={`クーポン割引 ${yen(cur.couponDiscount)}`} />

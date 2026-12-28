@@ -55,7 +55,7 @@ export async function betaSignup(_prev: BetaState, fd: FormData): Promise<BetaSt
 
   try {
     const base = await getBaseUrl();
-    const { userId } = await sendSetupEmail(email, base, salon_name);
+    const { userId } = await sendSetupEmail(email, base, salon_name, { kind: "beta", trialDays: inv.trial_days });
     const now = new Date();
     const endsAt = new Date(now.getTime() + inv.trial_days * 86_400_000);
     const { data: salon, error } = await admin

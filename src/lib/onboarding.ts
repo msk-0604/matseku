@@ -6,7 +6,16 @@ import { sendEmail, simpleEmail } from "@/lib/email";
  * パスワード設定用のリンクを作って案内メールを送る。
  * ユーザーがいなければ作成する（invite）。いれば再設定リンク（recovery）。
  */
-export async function sendSetupEmail(email: string, baseUrl: string, salonName: string): Promise<{ userId: string }> {
+/** 申し込みの種類ごとの、メールの最初のご案内 */
+export type SetupKind = { kind: "beta"; trialDays: number } | { kind: "paid" };
+
+function introLine(k: SetupKind): string {
+  return k.kind === "beta"
+    ? `リペアコール ベータ版にお申し込みいただき、ありがとうございます。${k.trialDays}日間の無料期間が始まりました（クレジットカードの登録は不要です。無料期間が終わっても自動で課金されることはありません）。`
+    : "リペアコールにお申し込みいただき、ありがとうございます。無料体験が始まりました。";
+}
+
+export async function sendSetupEmail(email: string, baseUrl: string, salonName: string, kind: SetupKind = { kind: "paid" }): Promise<{ userId: string }> {
   const admin = createAdminClient();
   const next = "/app/set-password";
 
@@ -28,7 +37,7 @@ export async function sendSetupEmail(email: string, baseUrl: string, salonName: 
   const { html, text } = simpleEmail(
     [
       `${salonName} さま`,
-      "リペアコールにお申し込みいただき、ありがとうございます。14日間の無料体験が始まりました。",
+      introLine(kind),
       "下のボタンからパスワードを設定して、初期設定（LINE公式アカウントの接続など）に進んでください。",
       "※このリンクの有効期限は24時間です。期限が切れた場合はログイン画面の「パスワードを忘れた場合」から再設定できます。",
     ],
